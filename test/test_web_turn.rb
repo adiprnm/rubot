@@ -88,18 +88,28 @@ module Rubot
 
       # A finished delegation is news the reader asked for, and it lands after
       # the turn that asked is over — so it rings, instead of waiting to be
-      # noticed in a panel nobody has opened.
-      def test_a_finished_delegate_run_rings_the_lock_screen
-        channel = channel_with_sessions(personas: { "rubot" => { "name" => "Rubot" } },
-                                        sessions: { "web_rubot" => "Halo" })
+      # noticed in a panel nobody has opened. What rings is the *report*, though:
+      # a run that has only just been marked done has nothing on screen yet, and
+      # a notification sent at that moment opens a transcript from before the
+      # batch.
+      def test_a_finished_run_does_not_ring_before_its_report
+        channel = channel_with_finished_runs([])
         handle = FakeDelegateHandle.new("jawaban writer")
         pool = Object.new
         pool.define_singleton_method(:delegate) { |**_kwargs| handle }
+        pool.define_singleton_method(:invalidate) { |_sid| true }
         channel.instance_variable_set(:@pool, pool)
 
+        # The report is taken out of the picture instead of waited for: this
+        # test is about what the run's own finish does, and a report that ran
+        # would be the thing under test in the next one.
+        asked = []
+        channel.define_singleton_method(:report_subagents_when_done) do |sid, **_rest|
+          asked << sid
+        end
         pushes = []
-        channel.define_singleton_method(:notify_push) do |slug, title:, body:, url:, **_rest|
-          pushes << { slug: slug, title: title, body: body, url: url }
+        channel.define_singleton_method(:notify_push) do |slug, **options|
+          pushes << { slug: slug, **options }
         end
 
         channel.start_delegate("web_rubot",
@@ -107,19 +117,127 @@ module Rubot
 
         jobs = channel.instance_variable_get(:@subagent_jobs)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
-        while jobs.running_count("web_rubot").positive? &&
-              Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+        while asked.empty? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
           sleep 0.01
         end
 
-        # The run is marked finished before it is announced, so watching the
-        # count alone can land in the gap between the two and see no push yet.
-        sleep 0.01 while pushes.empty? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+        assert_equal "done", jobs.runs("web_rubot").first[:phase]
+        assert_equal [ "web_rubot" ], asked, "the batch was handed to the report"
+        assert_empty pushes, "the answer is not on the page yet, so there is nothing to open"
+      end
+
+      # A report that failed wrote nothing: its answers went back into the pile
+      # (see #report_subagents_when_done). Ringing for them here would announce a
+      # block that is not there, and the report that finally writes them would
+      # ring a second time for the same batch.
+      def test_a_report_that_failed_rings_nothing_and_leaves_the_answers_waiting
+        channel = channel_with_finished_runs([ { slug: "writer", result: "puisi jadi" } ])
+        channel.define_singleton_method(:deliver_subagent_report) { |_sid, _claim| raise "provider down" }
+
+        pushes = []
+        channel.define_singleton_method(:notify_push) { |slug, **options| pushes << [ slug, options ] }
+        record_reports(channel)
+
+        channel.report_subagents_when_done("web_rubot")
+
+        assert_empty pushes, "there is no answer on the page to open"
+        assert_equal 1, Rubot::Session.store.pending_subagent_results("web_rubot").size,
+                     "and the answers are back where the next report will find them"
+      end
+
+      # The ring a batch earns, and the order it earns it in: the answer is
+      # written first, so the tap opens the block it is announcing. Sent the
+      # other way round, the reader landed on the conversation as it was before
+      # the batch and asked the agent what it had already been told.
+      def test_the_report_rings_once_the_answer_is_on_the_page
+        channel = channel_with_finished_runs([ { slug: "writer", result: "puisi jadi" } ])
+
+        order = []
+        channel.define_singleton_method(:close_report_entry) do |_sid, _index, text|
+          order << [ :answer, text ]
+        end
+        channel.define_singleton_method(:notify_push) do |slug, **options|
+          order << [ :ring, slug, options[:body], options[:url] ]
+        end
+
+        record_reports(channel)
+        channel.report_subagents_when_done("web_rubot")
+
+        assert_equal [ :answer, :ring ], order.map(&:first),
+                     "the ring announces an answer that is already there"
+        _, slug, body, url = order.last
+        assert_equal "rubot", slug
+        assert_includes body, "writer"
+        assert_includes body, "puisi jadi"
+        assert_includes url, "/s/web_rubot"
+      end
+
+      # A batch that comes back in threes is one piece of news, not three: the
+      # tap goes to the conversation either way.
+      def test_a_batch_of_several_runs_rings_once_and_names_them
+        channel = channel_with_finished_runs(
+          [ { slug: "writer", result: "jadi" }, { slug: "researcher", result: "jadi" } ]
+        )
+
+        pushes = []
+        channel.define_singleton_method(:notify_push) { |slug, **options| pushes << [ slug, options ] }
+        record_reports(channel)
+
+        channel.report_subagents_when_done("web_rubot")
 
         assert_equal 1, pushes.size
-        assert_includes pushes.first[:body], "writer"
-        assert_includes pushes.first[:body], "jawaban writer"
-        assert_includes pushes.first[:url], "/s/web_rubot"
+        assert_includes pushes.first[1][:body], "2 subagent selesai"
+        assert_includes pushes.first[1][:body], "writer"
+        assert_includes pushes.first[1][:body], "researcher"
+      end
+
+      # A run that could not even be spawned has no answer, so no report will
+      # ever carry it. Left to the report, a persona that failed to start would
+      # fail in total silence.
+      def test_a_run_that_could_not_be_spawned_rings_anyway
+        channel = channel_with_sessions(personas: { "rubot" => { "name" => "Rubot" } },
+                                        sessions: { "web_rubot" => "Halo" })
+        pool = Object.new
+        pool.define_singleton_method(:delegate) { |**_kwargs| nil }
+        channel.instance_variable_set(:@pool, pool)
+
+        pushes = []
+        channel.define_singleton_method(:notify_push) { |slug, **options| pushes << [ slug, options ] }
+
+        channel.start_delegate("web_rubot",
+                     { run_id: "r1", agent: "nobody", task: "tulis puisi", model: "" })
+
+        assert_equal 1, pushes.size
+        assert_includes pushes.first[1][:body], "nobody"
+        assert_includes pushes.first[1][:body], "gagal"
+      end
+
+      # A report is an answer nobody typed, so it earns the mark a finished turn
+      # earns. Without it, a batch that landed while the reader was in another
+      # persona left no dot in the row, no count on the handle and no badge on
+      # the icon — and the reader asked for an answer that was already sitting
+      # at the end of the transcript.
+      def test_a_report_nobody_was_watching_marks_the_conversation_unread
+        channel = channel_with_finished_runs([ { slug: "writer", result: "puisi jadi" } ])
+        record_reports(channel)
+
+        channel.report_subagents_when_done("web_rubot")
+
+        assert_equal [ "web_rubot" ], Rubot::Session.store.unread_sessions.map { |row| row[:id] },
+                     "the batch is news, and nothing on the page said so"
+      end
+
+      # And the other half of the same rule: a reader watching the conversation
+      # already saw the block arrive, so marking it would be about something
+      # they are looking at.
+      def test_a_report_the_reader_is_watching_leaves_no_mark
+        channel = channel_with_finished_runs([ { slug: "writer", result: "puisi jadi" } ])
+        record_reports(channel)
+        channel.listen_for_events("web_rubot", Queue.new)
+
+        channel.report_subagents_when_done("web_rubot")
+
+        assert_empty Rubot::Session.store.unread_sessions
       end
 
       # The sheet is only replaced when what it should show changes, so the page

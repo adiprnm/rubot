@@ -214,6 +214,25 @@ module Rubot
           @answer
         end
       end
+      # A conversation with an archive and a channel ready to report, whose runs
+      # have already come back: one row per answer, `{ slug:, result: }`, filed
+      # in that order. Every test of the report path needs the same three
+      # things, so the setup is one call.
+      def channel_with_finished_runs(runs, messages: nil, running: true)
+        channel = channel_with_archive(
+          personas: { "rubot" => { "name" => "Rubot" } },
+          messages: messages || { "web_rubot" => [ [ "user", "Halo" ], [ "assistant", "Siap." ] ] }
+        )
+        channel.instance_variable_set(:@running, running)
+        store = Rubot::Session.store
+        runs.each_with_index do |run, offset|
+          run_id = "r#{offset + 1}"
+          store.start_subagent_run(run_id: run_id, parent_session: "web_rubot",
+                                   agent_slug: run[:slug], task: run[:task] || "kerja")
+          store.finish_subagent_run(run_id: run_id, status: "done", result: run[:result])
+        end
+        channel
+      end
       def channel_with_sessions(personas:, sessions: {}, titles: {})
         dir = Dir.mktmpdir("rubot-web-sessions")
         @fixtures << dir

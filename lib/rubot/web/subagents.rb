@@ -127,6 +127,10 @@ module Rubot
           finish_subagent(sid, run_id, status: "failed",
                           error: "persona #{slug} tidak dikenal")
           finish_delegate_run(run_id, status: "failed", error: "persona #{slug} tidak dikenal")
+          # Nobody will ever report this one: the archive only hands over
+          # answers, and this run has none. Left to the report, a persona that
+          # could not be spawned would fail in total silence.
+          notify_delegate_failure(sid, slug, error: "persona #{slug} tidak dikenal")
           report_subagents_later(sid)
           return
         end
@@ -145,12 +149,15 @@ module Rubot
             )
             finish_subagent(sid, run_id, status: "done", result: answer.to_s)
             finish_delegate_run(run_id, status: "done", sub_session: handle.session_id, result: answer.to_s)
-            notify_delegate_end(sid, slug, status: "done", result: answer.to_s)
+            # No ring here. The news is the report, not the run: a notification
+            # sent at this moment opens a transcript that does not have the
+            # answer in it yet, and the report is a provider round trip of ten
+            # to thirty seconds (see #notify_report_end).
           rescue StandardError => e
             error = "#{e.class}: #{e.message}"
             finish_subagent(sid, run_id, status: "failed", error: error)
             finish_delegate_run(run_id, status: "failed", sub_session: handle.session_id, error: error)
-            notify_delegate_end(sid, slug, status: "failed", error: error)
+            notify_delegate_failure(sid, slug, error: error)
           ensure
             # The run is over, so its actor has nothing left to do. Dropping it
             # keeps a conversation that delegates often from holding one Ractor
@@ -178,17 +185,59 @@ module Rubot
       # A background run finishes after the turn that asked for it is over, so
       # there is nothing on screen waiting to be told. The lock screen is the one
       # place that can still reach a reader who walked away, so a finished
-      # delegation rings: this is news they asked for, arriving when it is
-      # ready, not a report on something they are already watching.
-      def notify_delegate_end(sid, slug, status:, result: nil, error: nil)
-        persona_slug = owner_slug(sid) || default_slug
-        body = if status.to_s == "failed"
-          "#{slug} gagal: #{error}"
-        else
-          line = result.to_s.lines.map(&:strip).reject(&:empty?).first
-          line ? "#{slug}: #{line}" : "#{slug} selesai."
-        end
+      # delegation rings — eventually. This one rings for a run that came back
+      # with nothing to read: a failed run is not in the pile a report is drawn
+      # from (the archive only hands over answers), so waiting for the report
+      # would mean never ringing at all. Everything that did come back rings
+      # from the report instead (see #notify_report_end).
+      def notify_delegate_failure(sid, slug, error:)
+        ring_delegate(sid, "#{slug} gagal: #{error}")
+      end
 
+      # The ring a batch earns, sent once the report that answers it has been
+      # written.
+      #
+      # Sent where it used to be sent, this rang before the answer existed: the
+      # reader tapped "writer: puisi jadi" and landed on the transcript from
+      # before the batch, asked the agent what it had already been told, and
+      # read the block appear a few seconds later, under their own words.
+      #
+      # A report that failed is not a report: the answers went back into the
+      # pile (see #report_subagents_when_done), so there is nothing on the page
+      # to open, and the report that finally writes them is the one that rings.
+      #
+      # One ring per batch, not one per run: three answers landing together are
+      # one piece of news, and the tap goes to the conversation, not to a run.
+      def notify_report_end(sid, results)
+        rows = Array(results)
+        return if rows.empty?
+
+        ring_delegate(sid, report_note(rows))
+      end
+
+      # What the lock screen says about a batch. One run is its own first line,
+      # the way a single answer has always been summarised; several are a count
+      # and the names, because three answers folded into one line read as one
+      # answer that mentioned the others by accident.
+      def report_note(rows)
+        return summary_line(rows[0][:agent_slug].to_s, rows[0][:result]) if rows.size == 1
+
+        names = rows.map { |run| run[:agent_slug].to_s }.uniq
+        "#{rows.size} subagent selesai: #{names.join(", ")}"
+      end
+
+      # One answer reduced to a lock-screen line: its own first sentence, or the
+      # fact that it came back when there is nothing readable to quote.
+      def summary_line(name, text)
+        line = text.to_s.lines.map(&:strip).reject(&:empty?).first
+        line && !name.empty? ? "#{name}: #{line}" : "#{name.empty? ? "subagent" : name} selesai."
+      end
+
+      # The push both rings go through, so the persona, the lock-screen title
+      # and the token on the URL are decided in one place. Never raises: a push
+      # service having a bad day must not take the report with it.
+      def ring_delegate(sid, body)
+        persona_slug = owner_slug(sid) || default_slug
         notify_push(persona_slug,
                     title: persona_title(persona_slug),
                     body: shorten(body, TURN_NOTIFY_CHARS),
@@ -196,6 +245,7 @@ module Rubot
       rescue StandardError => e
         warn "[web] subagent notification: #{e.class}: #{e.message}"
       end
+
 
       # Hand a finished batch back to the conversation that asked for it.
       #
@@ -237,6 +287,11 @@ module Rubot
           release_report(sid, claim)
         ensure
           @subagent_mutex.synchronize { @subagent_reporting.delete(sid) }
+          # The ring waits for this moment, because this is the moment the
+          # answer is on the page. A report that failed rings nothing: its
+          # answers are back in the pile, silently, and the report that does
+          # write them is the one the reader hears about.
+          notify_report_end(sid, claim[:results]) unless failed
           # The claim is gone, so this is the moment the pile is fair game again.
           # Nothing else asks: the only other arming is the end of a turn, and a
           # batch that landed from the `ensure` of a run while the conversation
@@ -264,7 +319,19 @@ module Rubot
       # The page around a report that has already been drawn. Never raises: the
       # answers it sits beside are already marked read, and losing them to a
       # failed redraw is worse than a stale sidebar.
+      #
+      # A report is an answer nobody typed, so it earns the same mark a finished
+      # turn does: a conversation whose reader was in another persona when the
+      # batch landed must wear its dot, or the block sits at the end of a
+      # transcript nothing points at — no dot in the row, no count on the
+      # handle, no badge on the icon — and the reader asks the agent for an
+      # answer that was already there.
+      #
+      # The list is redrawn whatever the mark answers, because a report moves a
+      # conversation in it either way: the row the reader is looking at wears a
+      # new time and a new preview just as the one they walked away from does.
       def broadcast_after_report(sid)
+        mark_unread_unless_watched(sid)
         broadcast_sessions
         broadcast_usage(sid)
       rescue StandardError => e
