@@ -205,7 +205,18 @@ module Rubot
       # it opened is closed, and the model is told that nothing is running
       # instead of being told the run has started.
       def start_failed(run_id, slug, error)
+        # The slot goes back. The limit counts runs this turn started, and this
+        # one started nothing: spending it would cost the turn a delegation it
+        # never asked for twice, and the model's next attempt would be refused
+        # for a limit it did not reach.
+        @subagent_mutex.synchronize { @subagent_count -= 1 if @subagent_count.positive? }
         audit_finish(run_id, "failed", error: error)
+        begin
+          emit_subagent(run_id, slug, :failed, error)
+        rescue StandardError
+          # The port that just refused the request is the one this note would
+          # travel on. A footer that never saw the run needs no closing note.
+        end
         "ERROR: could not start sub agent #{slug} (#{error}). Nothing is running."
       end
 

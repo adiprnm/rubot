@@ -181,6 +181,47 @@ class TestDelegate < Minitest::Test
                  "a row opened for a run that never started is closed, not left running"
   end
 
+  # A run that never started gives its slot back. The per-turn limit counts
+  # runs the turn started, so a hand-off that failed would otherwise cost the
+  # turn a delegation it never got — and the model's next attempt, which may
+  # well succeed, would be refused for a limit it did not reach.
+  def test_a_failed_hand_off_gives_its_slot_back
+    write_config(delegation: true, max_per_turn: 1)
+    @config = Rubot::Config.new(@config_path)
+    agent = build_agent
+    attempts = 0
+    agent.on_delegate = lambda do |_request|
+      attempts += 1
+      raise Ractor::ClosedError, "The port was already closed" if attempts == 1
+    end
+
+    first = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+    second = agent.spawn_subagent(agent_slug: "writer", task: "write another")
+
+    assert_match(/ERROR/, first)
+    assert_match(/started in the background/, second,
+                 "the slot the failed hand-off spent is not the turn's to lose")
+    assert_equal 2, attempts
+  end
+
+  # The note that closes the run for the footer travels too, so a channel that
+  # is still reading is told the run failed rather than left with a row that
+  # spins forever.
+  def test_a_failed_start_notes_the_failure_to_a_channel_that_is_still_reading
+    archive = FakeArchive.new
+    events = []
+    agent = build_agent
+    agent.instance_variable_set(:@archive, archive)
+    agent.on_subagent = ->(info) { events << info }
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+
+    agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    assert_equal [ :started, :failed ], events.map { |event| event[:phase] },
+                 "the run was opened for the footer, so it is closed for the footer"
+    assert_equal "failed", archive.finished.first[:status]
+  end
+
   # A background turn has nobody reading it, so the channels' hand-off does not
   # belong to it: the callback still points at the event port of the turn the
   # reader last had open, and writing to a closed port raises from the first

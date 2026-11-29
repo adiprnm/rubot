@@ -116,6 +116,36 @@ module Rubot
         assert_includes pushes.first[1][:body], "no more ractors"
       end
 
+      # A channel built without a pool is not a persona nobody knows, and the
+      # sheet is the only place the difference is visible.
+      def test_a_delegate_request_without_a_pool_says_so
+        channel = channel_with_sessions(personas: { "rubot" => { "name" => "Rubot" } },
+                                        sessions: { "web_rubot" => "Halo" })
+
+        channel.start_delegate("web_rubot",
+                     { run_id: "r1", agent: "writer", task: "tulis puisi", model: "" })
+
+        run = channel.instance_variable_get(:@subagent_jobs).runs("web_rubot").first
+        assert_equal "failed", run[:phase]
+        assert_match(/no session pool/, run[:error])
+        refute_match(/tidak dikenal/, run[:error], "nothing said the persona was wrong")
+      end
+
+      # The footer's hiding identifies itself with a number, and a timer that
+      # could not be started must not keep it: left standing, it retires the
+      # timer already running, whose tick the sheet is waiting for.
+      def test_a_hiding_that_could_not_be_armed_takes_its_number_back
+        channel = channel_with_sessions(personas: { "rubot" => { "name" => "Rubot" } },
+                                        sessions: { "web_rubot" => "Halo" })
+        tokens = channel.instance_variable_get(:@subagent_hide_token)
+        tokens["web_rubot"] = 7
+        no_thread = ->(*_args, **_kwargs) { raise ThreadError, "no thread for you" }
+
+        Thread.stub(:new, no_thread) { channel.hide_subagents_later("web_rubot") }
+
+        assert_equal 7, tokens["web_rubot"], "the number belongs to the timer that is still running"
+      end
+
       # And the thread of the run is the other thing that can refuse: a process
       # at its ceiling has an actor and nowhere to run it. The actor has to go
       # with the entry — its runner thread waits on a queue nothing will reach.

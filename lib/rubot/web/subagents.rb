@@ -82,21 +82,42 @@ module Rubot
         hide_subagents_later(sid)
       end
 
+      # A thread for work nobody is waiting for: the footer's hiding, a report,
+      # the next report the report just armed.
+      #
+      # A process at its thread ceiling raises instead of starting one, and none
+      # of these callers may turn that into an exception inside the turn that
+      # asked for the work. The refusal is said once, here, so three callers do
+      # not each say it in their own words — and the difference between them is
+      # what they do afterwards, which stays with them. Returns the thread, or
+      # nil when none was started.
+      def background_thread(what)
+        Thread.new do
+          Thread.current.report_on_exception = false
+          yield
+        end
+      rescue ThreadError => e
+        warn "[subagent] could not start #{what}: #{e.class}: #{e.message}"
+        nil
+      end
+
       def hide_subagents_later(sid, after: Rubot::Web::SubagentJobs::DONE_MARK_SECONDS)
         token = @subagent_mutex.synchronize do
           @subagent_hide_token[sid] = @subagent_hide_token[sid].to_i + 1
         end
 
-        Thread.new do
-          Thread.current.report_on_exception = false
+        timer = background_thread("the footer's hiding") do
           sleep after
           hide_finished_subagents(sid, token: token)
         end
-      rescue ThreadError => e
-        # The footer's tick is cosmetic; a process at its thread ceiling must
-        # not fail the run that just finished over it, and the next event
-        # redraws the sheet anyway.
-        warn "[subagent] could not arm the footer's hiding: #{e.class}: #{e.message}"
+        return timer if timer
+
+        # No timer was armed, so the number that was going to identify it has
+        # nothing to identify — and left standing it would retire the timer that
+        # is already running, whose tick the sheet is waiting for. Taken back.
+        @subagent_mutex.synchronize do
+          @subagent_hide_token[sid] = token - 1 if @subagent_hide_token[sid] == token
+        end
         nil
       end
 
@@ -135,11 +156,18 @@ module Rubot
         handle = begin
           @pool&.delegate(parent_session: sid, slug: slug, run_id: run_id, model: request[:model])
         rescue StandardError => e
+          # Said in the log as well: the reader only ever sees the sheet's failed
+          # row and the ring that follows it, and neither says why.
+          warn "[subagent] could not start run #{run_id}: #{e.class}: #{e.message}"
           abandon_delegate(sid, request, "#{e.class}: #{e.message}")
           return
         end
         unless handle
-          abandon_delegate(sid, request, "persona #{slug} tidak dikenal")
+          # A pool that handed back nothing either does not know the persona or
+          # is not there at all. Naming which one is the difference between a
+          # wrong slug and a channel built without a pool.
+          abandon_delegate(sid, request,
+                           @pool ? "persona #{slug} tidak dikenal" : "no session pool to delegate to")
           return
         end
 
@@ -415,16 +443,7 @@ module Rubot
       # delegation that failed on the way in still has to return at once, and
       # that path is the turn's own thread.
       def report_subagents_later(sid)
-        Thread.new do
-          Thread.current.report_on_exception = false
-          report_subagents_when_done(sid)
-        end
-      rescue ThreadError => e
-        # Called from the failure paths above, where a process at its thread
-        # ceiling must not turn "this run never started" into an exception
-        # inside the turn that asked for it.
-        warn "[subagent] could not start the report thread: #{e.class}: #{e.message}"
-        nil
+        background_thread("the report thread") { report_subagents_when_done(sid) }
       end
 
       # Takes the claim and reads the answers under one lock, so two runs
@@ -512,21 +531,18 @@ module Rubot
         ticket = arm_report(sid, mine: mine)
         return unless ticket
 
-        Thread.new do
-          Thread.current.report_on_exception = false
+        thread = background_thread("the report thread") do
           begin
             report_subagents_when_done(sid, ticket: ticket)
           ensure
             release_arm(sid, ticket)
           end
         end
-      rescue ThreadError => e
         # A mark that outlives the thread it was waiting for silences the
         # conversation for good: every later arm finds it and gives up, so a
         # batch landing with nobody typing is never reported again.
-        release_arm(sid, ticket)
-        warn "[subagent] could not start the report thread: #{e.class}: #{e.message}"
-        nil
+        release_arm(sid, ticket) unless thread
+        thread
       end
 
       # Whether a report is worth starting: nothing claimed, no thread already on
