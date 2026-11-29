@@ -137,6 +137,86 @@ class TestDelegate < Minitest::Test
     assert_equal [ :started ], events.map { |event| event[:phase] }
   end
 
+  # A hand-off that cannot reach the channel — the port is closed because
+  # nobody reads the turn any more — has to say so, and has to close the audit
+  # row it opened. "Started in the background" would be a promise nothing can
+  # keep, and a row left at running is the archive believing in a run that does
+  # not exist.
+  def test_a_handed_off_delegation_that_cannot_be_delivered_is_reported_as_failed
+    archive = FakeArchive.new
+    agent = build_agent
+    agent.instance_variable_set(:@archive, archive)
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+
+    result = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    assert_match(/ERROR/, result)
+    refute_match(/started in the background/, result,
+                 "nothing is running, so the model must not be told that it is")
+    assert_equal 1, archive.started.size
+    assert_equal 1, archive.finished.size
+    assert_equal "failed", archive.finished.first[:status]
+    assert_match(/ClosedError/, archive.finished.first[:error].to_s)
+    assert_match(/The port was already closed/, result)
+  end
+
+  # And the port is written before the request is: the progress note goes out
+  # first, on the same closed port. A rescue placed only around the hand-off
+  # would never run, which is how a row stayed at running for good.
+  def test_a_progress_note_that_cannot_be_delivered_closes_the_audit_row_too
+    archive = FakeArchive.new
+    agent = build_agent
+    agent.instance_variable_set(:@archive, archive)
+    agent.on_subagent = ->(_info) { raise Ractor::ClosedError, "The port was already closed" }
+    requests = []
+    agent.on_delegate = ->(request) { requests << request }
+
+    result = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    assert_match(/ERROR/, result)
+    assert_empty requests, "the request never got past the note that precedes it"
+    assert_equal 1, archive.started.size
+    assert_equal 1, archive.finished.size
+    assert_equal "failed", archive.finished.first[:status],
+                 "a row opened for a run that never started is closed, not left running"
+  end
+
+  # A background turn has nobody reading it, so the channels' hand-off does not
+  # belong to it: the callback still points at the event port of the turn the
+  # reader last had open, and writing to a closed port raises from the first
+  # progress note. That is how a delegation asked for by a report turn died
+  # before it reached the channel.
+  def test_a_background_turn_clears_the_hand_off_a_reader_turn_installed
+    agent = build_agent
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+    agent.on_loop = ->(_request) { nil }
+    agent.on_subagent = ->(_info) { nil }
+
+    agent.process_background("laporkan hasilnya")
+
+    assert_nil agent.on_delegate, "the hand-off belongs to the turn it was installed for"
+    assert_nil agent.on_loop
+    assert_nil agent.on_subagent
+  end
+
+  # And with no hand-off left, a job that delegates runs the run itself — the
+  # path a channel without one already takes, instead of a promise nothing can
+  # keep.
+  def test_a_delegation_asked_from_a_background_turn_runs_in_place
+    agent = build_agent
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+    archive = FakeArchive.new
+    agent.instance_variable_set(:@archive, archive)
+
+    agent.process_background("laporkan hasilnya")
+    answer = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    refute_match(/ERROR/, answer)
+    assert_match(/sub answer/, answer)
+    assert_equal 1, archive.finished.size
+    assert_equal "done", archive.finished.first[:status]
+  end
+
   # The turn is what installs the callback: the channel passes it in, the agent
   # keeps it for the length of the turn, and the delegate tool finds it there.
   def test_process_installs_the_delegate_callback_for_the_turn

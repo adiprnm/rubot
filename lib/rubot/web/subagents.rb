@@ -92,6 +92,12 @@ module Rubot
           sleep after
           hide_finished_subagents(sid, token: token)
         end
+      rescue ThreadError => e
+        # The footer's tick is cosmetic; a process at its thread ceiling must
+        # not fail the run that just finished over it, and the next event
+        # redraws the sheet anyway.
+        warn "[subagent] could not arm the footer's hiding: #{e.class}: #{e.message}"
+        nil
       end
 
       # The hiding itself: the sheet as the page should now show it, which is
@@ -122,52 +128,88 @@ module Rubot
 
         @subagent_jobs.start(session_id: sid, run_id: run_id, agent: slug, task: task)
 
-        handle = @pool&.delegate(parent_session: sid, slug: slug, run_id: run_id, model: request[:model])
+        # Both of the next two steps can fail without ever handing the run to
+        # anything: the pool builds a Ractor, and a thread is a thread. Neither
+        # failure is the reader's turn to carry, and neither may leave the entry
+        # in the sheet at "started" — see #abandon_delegate.
+        handle = begin
+          @pool&.delegate(parent_session: sid, slug: slug, run_id: run_id, model: request[:model])
+        rescue StandardError => e
+          abandon_delegate(sid, request, "#{e.class}: #{e.message}")
+          return
+        end
         unless handle
-          finish_subagent(sid, run_id, status: "failed",
-                          error: "persona #{slug} tidak dikenal")
-          finish_delegate_run(run_id, status: "failed", error: "persona #{slug} tidak dikenal")
-          # Nobody will ever report this one: the archive only hands over
-          # answers, and this run has none. Left to the report, a persona that
-          # could not be spawned would fail in total silence.
-          notify_delegate_failure(sid, slug, error: "persona #{slug} tidak dikenal")
-          report_subagents_later(sid)
+          abandon_delegate(sid, request, "persona #{slug} tidak dikenal")
           return
         end
 
-        Thread.new do
-          Thread.current.report_on_exception = false
-          begin
-            answer = handle.process(
-              task,
-              stream: false,
-              # Only the phase moves: the reader is told the run is still
-              # working, not which tool it reached for (see SubagentLine).
-              on_tool_call: ->(_name, _args, _snapshot) {
-                @subagent_jobs.update(session_id: sid, run_id: run_id, phase: "tool")
-              }
-            )
-            finish_subagent(sid, run_id, status: "done", result: answer.to_s)
-            finish_delegate_run(run_id, status: "done", sub_session: handle.session_id, result: answer.to_s)
-            # No ring here. The news is the report, not the run: a notification
-            # sent at this moment opens a transcript that does not have the
-            # answer in it yet, and the report is a provider round trip of ten
-            # to thirty seconds (see #notify_report_end).
-          rescue StandardError => e
-            error = "#{e.class}: #{e.message}"
-            finish_subagent(sid, run_id, status: "failed", error: error)
-            finish_delegate_run(run_id, status: "failed", sub_session: handle.session_id, error: error)
-            notify_delegate_failure(sid, slug, error: error)
-          ensure
-            # The run is over, so its actor has nothing left to do. Dropping it
-            # keeps a conversation that delegates often from holding one Ractor
-            # per run until the process ends.
-            @pool&.invalidate(handle.session_id)
-            # Last one to land hands the whole batch back to the conversation
-            # that asked for it (see #report_subagents_when_done).
-            report_subagents_when_done(sid)
+        begin
+          Thread.new do
+            Thread.current.report_on_exception = false
+            begin
+              answer = handle.process(
+                task,
+                stream: false,
+                # Only the phase moves: the reader is told the run is still
+                # working, not which tool it reached for (see SubagentLine).
+                on_tool_call: ->(_name, _args, _snapshot) {
+                  @subagent_jobs.update(session_id: sid, run_id: run_id, phase: "tool")
+                }
+              )
+              finish_subagent(sid, run_id, status: "done", result: answer.to_s)
+              finish_delegate_run(run_id, status: "done", sub_session: handle.session_id, result: answer.to_s)
+              # No ring here. The news is the report, not the run: a notification
+              # sent at this moment opens a transcript that does not have the
+              # answer in it yet, and the report is a provider round trip of ten
+              # to thirty seconds (see #notify_report_end).
+            rescue StandardError => e
+              error = "#{e.class}: #{e.message}"
+              finish_subagent(sid, run_id, status: "failed", error: error)
+              finish_delegate_run(run_id, status: "failed", sub_session: handle.session_id, error: error)
+              notify_delegate_failure(sid, slug, error: error)
+            ensure
+              # The run is over, so its actor has nothing left to do. Dropping it
+              # keeps a conversation that delegates often from holding one Ractor
+              # per run until the process ends.
+              @pool&.invalidate(handle.session_id)
+              # Last one to land hands the whole batch back to the conversation
+              # that asked for it (see #report_subagents_when_done).
+              report_subagents_when_done(sid)
+            end
           end
+        rescue ThreadError => e
+          # A process at its thread ceiling. The run has an actor but no thread
+          # to work it, so it is closed like the other two failures rather than
+          # left standing — the actor with it, or the Ractor built for a run
+          # that never ran outlives the process.
+          abandon_delegate(sid, request, "#{e.class}: #{e.message}", handle: handle)
+          warn "[subagent] could not start the run thread: #{e.class}: #{e.message}"
         end
+      end
+
+      # A delegation that never got a thread of its own, closed rather than
+      # abandoned.
+      #
+      # The entry in the sheet is why this exists. `running_count` is what the
+      # report waits for — a batch is handed over when nothing is still working
+      # — so a row left at "started" by a run that will never land silences
+      # every report in that conversation for the rest of the process, and the
+      # answers that do land wait for a turn of the reader's own to be told.
+      # The audit row is closed with it: a run the archive believes is still
+      # working is the same lie, told to the table instead of the footer. And
+      # the reader is rung, because the model was already told the run had
+      # started and this is the only place left that can correct it.
+      def abandon_delegate(sid, request, error, handle: nil)
+        # An actor that was built for a run nothing will work is dead weight:
+        # its runner thread waits on a queue no message will ever reach.
+        @pool&.invalidate(handle.session_id) if handle
+
+        run_id = request[:run_id].to_s
+        finish_subagent(sid, run_id, status: "failed", error: error)
+        finish_delegate_run(run_id, status: "failed", error: error)
+        notify_delegate_failure(sid, request[:agent].to_s, error: error)
+        # Whatever else is waiting in this conversation is still news.
+        report_subagents_later(sid)
       end
 
       # The audit row the parent actor opened is closed here, because the run
@@ -377,6 +419,12 @@ module Rubot
           Thread.current.report_on_exception = false
           report_subagents_when_done(sid)
         end
+      rescue ThreadError => e
+        # Called from the failure paths above, where a process at its thread
+        # ceiling must not turn "this run never started" into an exception
+        # inside the turn that asked for it.
+        warn "[subagent] could not start the report thread: #{e.class}: #{e.message}"
+        nil
       end
 
       # Takes the claim and reads the answers under one lock, so two runs

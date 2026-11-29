@@ -51,20 +51,29 @@ module Rubot
         end
 
         run_id = SecureRandom.hex(6)
-        audit_start(run_id, slug, task, model)
-        emit_subagent(run_id, slug, :started, task)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        hand_off = @on_delegate
 
-        # A channel that can run the sub agent outside this session asks for it
-        # here and gets its answer back later. The parent turn ends with the run
-        # still going, which is the point: the reader is not held by work they
-        # delegated. The request carries plain data only — the executor builds the
-        # sub agent from the slug, because an object graph cannot leave a Ractor.
-        if (hand_off = @on_delegate)
-          hand_off.call(
+        # Three things happen before anything runs, and every one of them leaves
+        # this Ractor: the audit row that says a run exists, the progress note,
+        # and the request itself. They travel on the turn's own event port, and
+        # that port is closed the moment nobody reads the turn any more — a
+        # stop, a deadline, a page that went away. The first of them is the one
+        # that raises, so a rescue placed only around the request left the row
+        # at `running` for good. One rescue covers all three: the row is closed
+        # and the model is told nothing is running.
+        begin
+          audit_start(run_id, slug, task, model)
+          emit_subagent(run_id, slug, :started, task)
+          hand_off&.call(
             run_id: run_id, agent: slug, task: task.to_s, model: model.to_s,
             parent_session: @session.id.to_s
           )
+        rescue StandardError => e
+          return start_failed(run_id, slug, "#{e.class}: #{e.message}")
+        end
+
+        if hand_off
           return "Sub agent #{slug} started in the background (run #{run_id}). " \
                  "It keeps working after this turn ends, and a successful answer " \
                  "comes back to you on its own once it lands: do not sit and wait " \
@@ -190,6 +199,14 @@ module Rubot
         )
       rescue StandardError => e
         warn "[delegate] could not audit finish: #{e.class}: #{e.message}"
+      end
+
+      # A delegation that could not even leave the turn it was asked in. The row
+      # it opened is closed, and the model is told that nothing is running
+      # instead of being told the run has started.
+      def start_failed(run_id, slug, error)
+        audit_finish(run_id, "failed", error: error)
+        "ERROR: could not start sub agent #{slug} (#{error}). Nothing is running."
       end
 
       # A provider injected for tests, or nil so the sub agent builds its own

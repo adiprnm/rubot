@@ -86,6 +86,64 @@ module Rubot
         assert_match(/nobody/, run[:error])
       end
 
+      # A pool that cannot build the actor is the same shape of failure as an
+      # unknown persona, and it has to close the entry the same way. A row left
+      # at "started" keeps `running_count` above zero for the rest of the
+      # process, and that is what the report waits for — so one run that never
+      # started would silence every report in that conversation.
+      def test_a_delegate_request_the_pool_cannot_start_closes_the_entry
+        channel = channel_with_sessions(personas: { "rubot" => { "name" => "Rubot" } },
+                                        sessions: { "web_rubot" => "Halo" })
+        pool = Object.new
+        pool.define_singleton_method(:delegate) { |**_kwargs| raise Ractor::Error, "no more ractors" }
+        channel.instance_variable_set(:@pool, pool)
+        pushes = []
+        channel.define_singleton_method(:notify_push) { |slug, **options| pushes << [ slug, options ] }
+
+        channel.start_delegate("web_rubot",
+                     { run_id: "r1", agent: "writer", task: "tulis puisi", model: "" })
+
+        jobs = channel.instance_variable_get(:@subagent_jobs)
+        run = jobs.runs("web_rubot").first
+        assert_equal "failed", run[:phase]
+        assert_match(/no more ractors/, run[:error])
+        assert_equal 0, jobs.running_count("web_rubot"),
+                     "a run that never started must not hold the report back"
+        # The model was already told the run had started, so the only place left
+        # that can correct it is the lock screen.
+        assert_equal 1, pushes.size
+        assert_includes pushes.first[1][:body], "gagal"
+        assert_includes pushes.first[1][:body], "no more ractors"
+      end
+
+      # And the thread of the run is the other thing that can refuse: a process
+      # at its ceiling has an actor and nowhere to run it. The actor has to go
+      # with the entry — its runner thread waits on a queue nothing will reach.
+      def test_a_delegate_request_whose_thread_cannot_start_closes_the_entry
+        channel = channel_with_sessions(personas: { "rubot" => { "name" => "Rubot" } },
+                                        sessions: { "web_rubot" => "Halo" })
+        handle = FakeDelegateHandle.new("jawaban writer")
+        dropped = []
+        pool = Object.new
+        pool.define_singleton_method(:delegate) { |**_kwargs| handle }
+        pool.define_singleton_method(:invalidate) { |session_id| dropped << session_id }
+        channel.instance_variable_set(:@pool, pool)
+        no_thread = ->(*_args, **_kwargs) { raise ThreadError, "no thread for you" }
+
+        Thread.stub(:new, no_thread) do
+          channel.start_delegate("web_rubot",
+                       { run_id: "r1", agent: "writer", task: "tulis puisi", model: "" })
+        end
+
+        jobs = channel.instance_variable_get(:@subagent_jobs)
+        run = jobs.runs("web_rubot").first
+        assert_equal "failed", run[:phase]
+        assert_match(/no thread/, run[:error])
+        assert_equal 0, jobs.running_count("web_rubot")
+        assert_equal [ handle.session_id ], dropped,
+                     "the actor built for a run with no thread is dropped with it"
+      end
+
       # A finished delegation is news the reader asked for, and it lands after
       # the turn that asked is over — so it rings, instead of waiting to be
       # noticed in a panel nobody has opened. What rings is the *report*, though:
