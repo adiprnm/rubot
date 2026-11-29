@@ -137,6 +137,127 @@ class TestDelegate < Minitest::Test
     assert_equal [ :started ], events.map { |event| event[:phase] }
   end
 
+  # A hand-off that cannot reach the channel — the port is closed because
+  # nobody reads the turn any more — has to say so, and has to close the audit
+  # row it opened. "Started in the background" would be a promise nothing can
+  # keep, and a row left at running is the archive believing in a run that does
+  # not exist.
+  def test_a_handed_off_delegation_that_cannot_be_delivered_is_reported_as_failed
+    archive = FakeArchive.new
+    agent = build_agent
+    agent.instance_variable_set(:@archive, archive)
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+
+    result = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    assert_match(/ERROR/, result)
+    refute_match(/started in the background/, result,
+                 "nothing is running, so the model must not be told that it is")
+    assert_equal 1, archive.started.size
+    assert_equal 1, archive.finished.size
+    assert_equal "failed", archive.finished.first[:status]
+    assert_match(/ClosedError/, archive.finished.first[:error].to_s)
+    assert_match(/The port was already closed/, result)
+  end
+
+  # And the port is written before the request is: the progress note goes out
+  # first, on the same closed port. A rescue placed only around the hand-off
+  # would never run, which is how a row stayed at running for good.
+  def test_a_progress_note_that_cannot_be_delivered_closes_the_audit_row_too
+    archive = FakeArchive.new
+    agent = build_agent
+    agent.instance_variable_set(:@archive, archive)
+    agent.on_subagent = ->(_info) { raise Ractor::ClosedError, "The port was already closed" }
+    requests = []
+    agent.on_delegate = ->(request) { requests << request }
+
+    result = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    assert_match(/ERROR/, result)
+    assert_empty requests, "the request never got past the note that precedes it"
+    assert_equal 1, archive.started.size
+    assert_equal 1, archive.finished.size
+    assert_equal "failed", archive.finished.first[:status],
+                 "a row opened for a run that never started is closed, not left running"
+  end
+
+  # A run that never started gives its slot back. The per-turn limit counts
+  # runs the turn started, so a hand-off that failed would otherwise cost the
+  # turn a delegation it never got — and the model's next attempt, which may
+  # well succeed, would be refused for a limit it did not reach.
+  def test_a_failed_hand_off_gives_its_slot_back
+    write_config(delegation: true, max_per_turn: 1)
+    @config = Rubot::Config.new(@config_path)
+    agent = build_agent
+    attempts = 0
+    agent.on_delegate = lambda do |_request|
+      attempts += 1
+      raise Ractor::ClosedError, "The port was already closed" if attempts == 1
+    end
+
+    first = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+    second = agent.spawn_subagent(agent_slug: "writer", task: "write another")
+
+    assert_match(/ERROR/, first)
+    assert_match(/started in the background/, second,
+                 "the slot the failed hand-off spent is not the turn's to lose")
+    assert_equal 2, attempts
+  end
+
+  # The note that closes the run for the footer travels too, so a channel that
+  # is still reading is told the run failed rather than left with a row that
+  # spins forever.
+  def test_a_failed_start_notes_the_failure_to_a_channel_that_is_still_reading
+    archive = FakeArchive.new
+    events = []
+    agent = build_agent
+    agent.instance_variable_set(:@archive, archive)
+    agent.on_subagent = ->(info) { events << info }
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+
+    agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    assert_equal [ :started, :failed ], events.map { |event| event[:phase] },
+                 "the run was opened for the footer, so it is closed for the footer"
+    assert_equal "failed", archive.finished.first[:status]
+  end
+
+  # A background turn has nobody reading it, so the channels' hand-off does not
+  # belong to it: the callback still points at the event port of the turn the
+  # reader last had open, and writing to a closed port raises from the first
+  # progress note. That is how a delegation asked for by a report turn died
+  # before it reached the channel.
+  def test_a_background_turn_clears_the_hand_off_a_reader_turn_installed
+    agent = build_agent
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+    agent.on_loop = ->(_request) { nil }
+    agent.on_subagent = ->(_info) { nil }
+
+    agent.process_background("laporkan hasilnya")
+
+    assert_nil agent.on_delegate, "the hand-off belongs to the turn it was installed for"
+    assert_nil agent.on_loop
+    assert_nil agent.on_subagent
+  end
+
+  # And with no hand-off left, a job that delegates runs the run itself — the
+  # path a channel without one already takes, instead of a promise nothing can
+  # keep.
+  def test_a_delegation_asked_from_a_background_turn_runs_in_place
+    agent = build_agent
+    agent.on_delegate = ->(_request) { raise Ractor::ClosedError, "The port was already closed" }
+    archive = FakeArchive.new
+    agent.instance_variable_set(:@archive, archive)
+
+    agent.process_background("laporkan hasilnya")
+    answer = agent.spawn_subagent(agent_slug: "writer", task: "write a poem")
+
+    refute_match(/ERROR/, answer)
+    assert_match(/sub answer/, answer)
+    assert_equal 1, archive.finished.size
+    assert_equal "done", archive.finished.first[:status]
+  end
+
   # The turn is what installs the callback: the channel passes it in, the agent
   # keeps it for the length of the turn, and the delegate tool finds it there.
   def test_process_installs_the_delegate_callback_for_the_turn

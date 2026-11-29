@@ -41,6 +41,18 @@ module Rubot
       # Web::Reports::REPORT_ACT_INSTRUCTION) — where the conversation's 1000
       # rounds are not a budget for a step whose shape is already known.
       def process_background(message, fresh: false, label: "", tools: true, max_rounds: nil, &on_chunk)
+        # The channels' hand-off callbacks belong to the turn they were
+        # installed for (see TurnLoop#prepare_turn), and a background turn never
+        # installs them — so what is left here points at the event port of the
+        # turn the reader last had open. Writing to a closed port raises, which
+        # is how a delegation asked for by a report turn died before it reached
+        # the channel, and how its audit row stayed `running`. Cleared, a job
+        # that delegates runs the sub agent here instead of pretending to hand
+        # it anywhere: the same path the TUI and Telegram already take.
+        @on_delegate = nil
+        @on_loop = nil
+        @on_subagent = nil
+
         # Build local messages from session history ONLY (up to the last assistant response)
         # Do NOT include the current user message — this is a separate conversation turn
         @turn_start_index = @session.messages.size
