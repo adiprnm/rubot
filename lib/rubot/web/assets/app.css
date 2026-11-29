@@ -395,26 +395,26 @@ select:focus-visible { outline: none; }
 .rail-item:hover::before { height: 0.9rem; }
 .rail-item.is-active::before { height: 1.5rem; background: var(--green); }
 
-/* Round by default, squared on hover and while open — the same gesture a
-   chat app uses to say "you are here". */
+/* Squared for every persona, open or not: shape no longer carries a meaning
+   here, so the rounded tile is the resting state instead of a state only one
+   row gets to wear. What says "you are here" is the green border. */
 .rail-item .avatar {
   display: grid;
   place-items: center;
   width: 2.6rem;
   height: 2.6rem;
   border: 1px solid var(--line);
-  border-radius: 50%;
+  border-radius: 0.85rem;
   background: var(--bg1);
   font-size: 1.05rem;
   line-height: 1;
-  transition: border-radius 130ms ease, background 130ms ease, border-color 130ms ease;
+  transition: background 130ms ease, border-color 130ms ease;
 }
 
-.rail-item:hover .avatar { border-radius: 0.85rem; background: var(--bg2); }
+.rail-item:hover .avatar { background: var(--bg2); }
 
 .rail-item.is-active .avatar {
   border-color: var(--green);
-  border-radius: 0.85rem;
   background: var(--bg2);
 }
 
@@ -433,11 +433,11 @@ select:focus-visible { outline: none; }
   width: 2.6rem;
   height: 2.6rem;
   border: 1px dashed var(--line);
-  border-radius: 50%;
+  border-radius: 0.85rem;
   color: var(--fg-faint);
   cursor: pointer;
   list-style: none;
-  transition: border-radius 130ms ease, color 130ms ease, border-color 130ms ease;
+  transition: color 130ms ease, border-color 130ms ease;
 }
 
 .rail-new summary::-webkit-details-marker { display: none; }
@@ -450,7 +450,6 @@ select:focus-visible { outline: none; }
 .rail-new[open] summary {
   border-style: solid;
   border-color: var(--green);
-  border-radius: 0.85rem;
   color: var(--green);
 }
 
@@ -4003,8 +4002,8 @@ body.lightbox-open { overflow: hidden; }
   .rail-item .avatar,
   .rail-new summary { width: 2.2rem; height: 2.2rem; font-size: 0.95rem; }
 
-  /* That bar marks a column; across the top the squared green avatar is
-     already saying which persona is open. */
+  /* That bar marks a column; across the top the green border is already
+     saying which persona is open. */
   .rail-item::before { display: none; }
 
   .rail-list {

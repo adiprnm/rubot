@@ -16,7 +16,7 @@
             roster is asking "where is there something new", and how much
             is the only thing that separates one mark from another. Nine
             and above are drawn as "9+" so a two-digit number cannot push
-            the avatar out of its circle. -%>
+            the avatar out of its tile. -%>
         <% if row[:unread].to_i.positive? %>
           <span class="rail-badge" aria-hidden="true"><%= row[:unread].to_i > 9 ? "9+" : row[:unread] %></span>
         <% end %>
