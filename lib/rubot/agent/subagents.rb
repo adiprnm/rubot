@@ -160,7 +160,10 @@ module Rubot
           provider: resolve_subagent_provider(slug),
           session_id: "#{@session.id}~sub-#{run_id}",
           persona: SubagentSpec.persona_data(config: config, persona: persona, slug: slug, model_override: model_override),
-          archive: @archive
+          archive: @archive,
+          # The servers, not the parent's offered set: the sub agent answers as
+          # its own persona, and its persona list decides what it may use.
+          mcp_servers: mcp_definitions
         )
         sub.cancellation = @cancellation
         sub.cron_ractor = @cron_ractor if @cron_ractor

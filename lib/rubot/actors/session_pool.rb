@@ -228,10 +228,19 @@ module Rubot
       # lives and handed over as plain data: a hash per definition, never a row
       # or a handle. A store that cannot answer — the JSON fallback has none —
       # simply offers nothing.
-      def mcp_definitions_for(persona_slug)
+      # The definitions every persona may be offered, as plain data: a hash per
+      # definition, never a row or a handle. The persona filter is applied where
+      # the persona is known — inside the session, and again for a delegated run
+      # that answers as a different one — so this reads them all. A store that
+      # cannot answer (the JSON fallback has none) simply offers nothing.
+      def mcp_definitions_for(_persona_slug = nil)
         return nil unless @store.respond_to?(:mcp_servers)
 
-        @store.mcp_servers(persona: persona_slug).map(&:to_h)
+        definitions = @store.mcp_servers.map(&:to_h)
+        # What the pages will need to read a call: the name a tool was
+        # published under, before it was sanitized into its offered name.
+        Rubot::Mcp::Labels.remember(definitions.map { |data| Rubot::Mcp::Definition.coerce(data) })
+        definitions
       rescue StandardError => e
         warn "[mcp] could not read server definitions: #{e.class}: #{e.message}"
         nil

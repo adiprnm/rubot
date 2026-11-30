@@ -152,6 +152,13 @@ module Rubot
         )
       when :mark_subagent_results_reported
         @store.mark_subagent_results_reported(arguments.fetch(:run_ids, []))
+      when :record_mcp_test
+        @store.record_mcp_test(
+          arguments.fetch(:name),
+          status: arguments.fetch(:status),
+          message: arguments[:message],
+          catalog: arguments[:catalog]
+        )
       when :release_subagent_results
         @store.release_subagent_results(arguments.fetch(:run_ids, []))
       when :counts

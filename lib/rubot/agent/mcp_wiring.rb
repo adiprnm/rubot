@@ -21,6 +21,13 @@ module Rubot
         @mcp_session ? @mcp_session.tools : []
       end
 
+      # The definitions this agent was built with, unfiltered. A delegated run
+      # is handed these rather than the parent's offered set: it answers as its
+      # own persona, so its own persona list decides which servers it may use.
+      def mcp_definitions
+        @mcp_definitions || []
+      end
+
       # Say every notice this session has not reported yet, and remember how
       # far the list was read. A server that could not be offered, a name that
       # was withheld or a call that failed is then visible to the reader rather
@@ -47,12 +54,26 @@ module Rubot
       def install_mcp_tools(definitions)
         return if definitions.nil? || definitions.empty?
 
+        @mcp_definitions = Array(definitions).map { |definition| Mcp::Definition.coerce(definition) }
         @mcp_session = Mcp::Session.new(
-          Array(definitions).map { |definition| Mcp::Definition.coerce(definition) },
+          @mcp_definitions,
           builtin_names: @tools.names,
-          persona: @persona&.slug
+          persona: @persona&.slug,
+          on_catalog: ->(definition, catalog) { record_mcp_catalog(definition, catalog) }
         )
         @mcp_session.tools.each { |tool| @tools.register(tool) }
+      end
+
+      # The catalog a server published on the connection that was just opened,
+      # written back where the next session will read it. Nothing here opens a
+      # database: the archive is the port this agent already holds, and a
+      # caller with none (an in-process agent) simply keeps what the row said.
+      def record_mcp_catalog(definition, catalog)
+        return unless @archive.respond_to?(:record_mcp_test)
+
+        @archive.record_mcp_test(definition.name, status: "ok", message: nil, catalog: catalog)
+      rescue StandardError => e
+        warn "[mcp] could not store the catalog of #{definition.name}: #{e.class}: #{e.message}"
       end
     end
   end

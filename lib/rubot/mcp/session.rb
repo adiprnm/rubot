@@ -13,11 +13,12 @@ module Rubot
     class Session
       attr_reader :definitions, :tools, :notices
 
-      def initialize(definitions, builtin_names: [], persona: nil)
+      def initialize(definitions, builtin_names: [], persona: nil, on_catalog: nil)
         @definitions = Array(definitions)
         @notices = []
         @connections = {}
         @mutex = Mutex.new
+        @on_catalog = on_catalog
         @tools = build_tools(Array(builtin_names).map(&:to_s), persona)
       end
 
@@ -96,15 +97,29 @@ module Rubot
       end
 
       # Open the connection the first time this session needs it, and hand back
-      # the one already open afterwards.
+      # the one already open afterwards. This is also where a server's catalog
+      # is refreshed: what a session was offered came from the row, and the
+      # first call is the first chance to learn that the server changed its
+      # mind. A refresh that fails is not a failed call — the tools already
+      # offered still work.
       def connect(definition)
         @mutex.synchronize do
           @connections[definition.name] ||= begin
             connection = Client.connect(definition)
+            refresh_catalog(definition, connection)
             note("#{definition.name} connected")
             connection
           end
         end
+      end
+
+      def refresh_catalog(definition, connection)
+        return if @on_catalog.nil?
+
+        catalog = connection.tools
+        @on_catalog.call(definition, catalog) unless catalog.nil? || catalog.empty?
+      rescue StandardError
+        nil
       end
 
       def drop(definition)
