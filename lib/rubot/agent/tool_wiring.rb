@@ -169,8 +169,9 @@ module Rubot
           @tools.all.select { |t| enabled_list.include?(t.name) }
         end
 
-        # Always include memory tool if memory is enabled, regardless of config
-        if @memory.enabled?
+        # Always include memory tool if memory is enabled, regardless of config.
+        # A caller-supplied tool list is the exception: it is the whole set.
+        if @memory.enabled? && !@tools_explicit
           memory_tool = @tools.get("memory")
           tools << memory_tool if memory_tool && !tools.include?(memory_tool)
         end

@@ -306,7 +306,18 @@ module Rubot
         allow_read_outside: config.allow_read_outside_workspace
       )
 
-      @tools = tools || Tools::Registry.new
+      # The tool set is whatever the caller supplied: a registry built from an
+      # explicit list of tools, or nothing for the install's defaults. A plain
+      # array is accepted too, so a session that has one tool to add does not
+      # have to know how a registry is built.
+      @tools = case tools
+      when nil then Tools::Registry.new
+      when Array then Tools::Registry.new(tools: tools)
+      else tools
+      end
+      # A list the caller supplied is the whole tool set: the agent does not add
+      # the memory tool on top of it, because "exactly that list" is the point.
+      @tools_explicit = @tools.respond_to?(:explicit?) && @tools.explicit?
       # Always inject safety guard into tools, even when passed from outside
       inject_safety_guard
       inject_tool_workspace
@@ -341,8 +352,11 @@ module Rubot
                                           extra_workspaces: config.legacy_skills_workspaces)
       config.ensure_workspace
 
-      # Register the memory tool so the bot can manage its own memory
-      @tools.register(Tools::MemoryTool.new(@memory)) if @memory.enabled?
+      # Register the memory tool so the bot can manage its own memory. A caller
+      # that supplied its own tool list keeps exactly that list.
+      if @memory.enabled? && !@tools_explicit
+        @tools.register(Tools::MemoryTool.new(@memory))
+      end
 
       # Adaptive features (always on)
       @memory_extractor = MemoryExtractor.new(provider: @provider, memory: @memory)
