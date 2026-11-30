@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "mcp/naming"
+require_relative "mcp/labels"
 require_relative "mcp/definition"
 require_relative "mcp/client"
 require_relative "mcp/tool"

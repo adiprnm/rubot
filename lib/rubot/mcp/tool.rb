@@ -63,12 +63,6 @@ module Rubot
       def dangerous_action_reason(_arguments)
         "call #{published_name} on the #{definition.name} MCP server, which is not marked trusted"
       end
-
-      # The line that reads better than the sanitized name in a timeline:
-      # `github: create_issue`.
-      def timeline_label
-        "#{definition.name}: #{published_name}"
-      end
     end
   end
 end
