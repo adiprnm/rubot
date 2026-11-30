@@ -104,8 +104,11 @@ module Rubot
 
       attr_reader :ractor, :session_id, :stop_port
 
+      # mcp_servers is the MCP server definitions read in the main Ractor and
+      # handed over as plain data: the session database never crosses into
+      # this Ractor, and a definition is a hash rather than an object.
       def initialize(config_data:, config_path:, session_id:, cron_actor: nil, persona: nil,
-                     store_port: nil)
+                     store_port: nil, mcp_servers: nil)
         @session_id = session_id.to_s
 
         # The stop port has to be created inside the Ractor (only the creating
@@ -121,7 +124,8 @@ module Rubot
             session_id: @session_id,
             cron_actor: cron_actor,
             persona: persona,
-            store_port: store_port
+            store_port: store_port,
+            mcp_servers: mcp_servers
           },
           bootstrap,
           name: "rubot-session-#{@session_id}"
@@ -162,7 +166,8 @@ module Rubot
             config: config,
             session_id: args[:session_id],
             persona: args[:persona],
-            archive: args[:store_port] && Rubot::StoreClient.new(args[:store_port])
+            archive: args[:store_port] && Rubot::StoreClient.new(args[:store_port]),
+            mcp_servers: args[:mcp_servers]
           )
           agent.cancellation = cancellation
           agent.cron_ractor = args[:cron_actor] if args[:cron_actor]

@@ -17,6 +17,34 @@ module Rubot
       attr_reader :name, :transport, :command, :args, :env, :url, :headers,
                   :personas, :timeout, :catalog, :tested_at, :test_message
 
+      # A definition built back from plain data, which is how one crosses into
+      # a session actor: the pool reads the row in the main Ractor and hands
+      # over a hash, never a row or a database handle.
+      def self.from_h(hash)
+        data = (hash || {}).to_h { |key, value| [ key.to_s, value ] }
+        new(
+          name: data["name"],
+          transport: data["transport"],
+          command: data["command"],
+          args: data["args"],
+          env: data["env"],
+          url: data["url"],
+          headers: data["headers"],
+          trust: data["trust"],
+          personas: data["personas"],
+          enabled: data["enabled"],
+          timeout: data["timeout"],
+          catalog: data["catalog"],
+          tested_at: data["tested_at"],
+          test_message: data["test_message"]
+        )
+      end
+
+      # A definition a caller already built, or one rebuilt from a hash.
+      def self.coerce(value)
+        value.is_a?(self) ? value : from_h(value)
+      end
+
       def initialize(name:, transport: "stdio", command: nil, args: [], env: {},
                      url: nil, headers: {}, trust: false, personas: [], enabled: true,
                      timeout: DEFAULT_TIMEOUT, catalog: [], tested_at: nil,

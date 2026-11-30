@@ -41,11 +41,14 @@ module Rubot
       # Built once with the agent, from the definitions the actor was spawned
       # with. A definition that the persona may not see, or that is switched
       # off, is filtered here and never reaches the registry.
+      #
+      # A definition arrives as plain data (a hash) because it crossed a Ractor
+      # boundary to get here; one built in-process is already a Definition.
       def install_mcp_tools(definitions)
         return if definitions.nil? || definitions.empty?
 
         @mcp_session = Mcp::Session.new(
-          definitions,
+          Array(definitions).map { |definition| Mcp::Definition.coerce(definition) },
           builtin_names: @tools.names,
           persona: @persona&.slug
         )
