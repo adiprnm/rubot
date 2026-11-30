@@ -188,6 +188,11 @@ module Rubot
         finish_reason = nil
 
         loop do
+          # Between rounds is where the reader is looking at the transcript, so
+          # it is where an MCP notice belongs: the first round carries what
+          # building the session found, later ones what a call discovered.
+          flush_mcp_notices(callbacks)
+
           if turn.exhausted?
             turn.limit_hit = true
             # A loop iteration's cap is a ceiling on cost, not a guillotine. The

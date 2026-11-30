@@ -199,6 +199,10 @@ module Rubot
           end,
           on_compaction_start: -> { turn.compaction_start },
           on_compaction_failed: -> { turn.compaction_failed },
+          # Something rubot could not offer in full, said in the turn's own
+          # notice slot: a server that is unset or unreachable, a tool name it
+          # had to withhold. The reader acts on it where the turn is read.
+          on_notice: ->(text) { turn.notice(CGI.escapeHTML(text)) },
           on_usage: ->(report) {
             markup = usage_markup_from(report)
             turn.emit(:usage, markup) if markup

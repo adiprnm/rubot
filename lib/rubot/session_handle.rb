@@ -92,6 +92,7 @@ module Rubot
                   on_ask: nil,
                   on_assistant_text: nil, on_reasoning: nil, on_steer: nil, on_stopped: nil, on_usage: nil,
                   on_subagent: nil, on_compaction: nil, on_compaction_start: nil, on_compaction_failed: nil,
+                  on_notice: nil,
                   on_delegate: nil, on_loop: nil, stream: true, &on_chunk)
         events = Ractor::Port.new
         control = nil
@@ -137,6 +138,8 @@ module Rubot
             on_compaction_start&.call
           when :compaction_failed
             on_compaction_failed&.call
+          when :notice
+            on_notice&.call(event[1])
           when :steered
             on_steer&.call(event[1])
           when :stopped

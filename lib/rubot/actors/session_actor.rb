@@ -270,6 +270,11 @@ module Rubot
           on_compaction: ->(result) { events << [ :compaction, result ] },
           on_compaction_start: -> { events << [ :compaction_start ] },
           on_compaction_failed: -> { events << [ :compaction_failed ] },
+          # A line the reader should see about work rubot could not offer in
+          # full — an MCP server that is unset, unreachable or withheld. It is
+          # an event of its own so the channel can place it, and dropping it
+          # (a channel with nowhere to show it) never touches the turn.
+          on_notice: ->(text) { events << [ :notice, text ] },
           on_steer: ->(text) { events << [ :steered, text ] },
           on_stopped: -> { events << [ :stopped ] },
           on_confirm: lambda do |name, args, reason|

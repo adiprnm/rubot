@@ -135,11 +135,14 @@ module Rubot
     # @param on_reasoning [Proc, nil] Called with each fragment of the model's
     #   hidden thinking as it arrives. A channel that shows it must keep the
     #   fragments out of the transcript; they are not the answer.
+    # @param on_notice [Proc, nil] Called with a line the reader should see
+    #   about the session itself rather than about the answer — an MCP server
+    #   that could not be reached, a tool withheld because its name collided.
     # @return [String, nil] The agent's response, or nil if processing was skipped
     def process_message(message, session_id: nil, on_tool_call: nil, on_tool_result: nil, on_progress: nil,
                         on_confirm: nil, on_ask: nil, on_assistant_text: nil, on_reasoning: nil, on_usage: nil,
                         on_subagent: nil, on_compaction: nil, on_compaction_start: nil, on_compaction_failed: nil,
-                        on_delegate: nil, on_loop: nil)
+                        on_notice: nil, on_delegate: nil, on_loop: nil)
       sid = (session_id || "default").to_s
       handle = session_for(sid)
 
@@ -171,6 +174,7 @@ module Rubot
         on_compaction: on_compaction,
         on_compaction_start: on_compaction_start,
         on_compaction_failed: on_compaction_failed,
+        on_notice: on_notice,
         on_delegate: on_delegate,
         on_loop: on_loop
       ) do |chunk|

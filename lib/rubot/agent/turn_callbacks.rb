@@ -15,7 +15,7 @@ module Rubot
     class TurnCallbacks
       attr_reader :tool_call, :tool_result, :progress, :confirm, :ask, :assistant_text,
                   :reasoning, :steer, :stopped, :usage, :subagent, :delegate,
-                  :compaction, :compaction_start, :compaction_failed, :retry_callback,
+                  :compaction, :compaction_start, :compaction_failed, :retry_callback, :notice,
                   # The `on_` prefix is the one reader that keeps it: a reader
                   # named `loop` would shadow Kernel#loop for this object.
                   :on_loop
@@ -24,7 +24,7 @@ module Rubot
                      assistant_text: nil, reasoning: nil, steer: nil, stopped: nil,
                      usage: nil, subagent: nil, delegate: nil, compaction: nil,
                      compaction_start: nil, compaction_failed: nil, retry_callback: nil,
-                     on_loop: nil)
+                     notice: nil, on_loop: nil)
         @tool_call = tool_call
         @tool_result = tool_result
         @progress = progress
@@ -42,6 +42,7 @@ module Rubot
         @compaction_start = compaction_start
         @compaction_failed = compaction_failed
         @retry_callback = retry_callback
+        @notice = notice
       end
     end
   end
