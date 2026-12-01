@@ -48,69 +48,85 @@
     <% if rows.empty? %>
       <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.empty")) %></p>
     <% else %>
-      <table class="settings-table">
-        <thead>
-          <tr>
-            <th><%= h(I18n.t("web.settings.mcp.name")) %></th>
-            <th><%= h(I18n.t("web.settings.mcp.transport")) %></th>
-            <th><%= h(I18n.t("web.settings.mcp.enabled")) %></th>
-            <th><%= h(I18n.t("web.settings.mcp.tools_header")) %></th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <% rows.each do |row| %>
-            <% status_key = case row[:test_status]
-                            when "ok" then "web.settings.mcp.ok"
-                            when "failed" then "web.settings.mcp.failed"
-                            else "web.settings.mcp.never"
-                            end %>
-            <tr>
-              <td><%= h(row[:name]) %></td>
-              <td><%= h(row[:transport]) %></td>
-              <td>
-                <%= h(I18n.t(row[:enabled] ? "web.settings.mcp.enabled_state" : "web.settings.mcp.disabled_state")) %>
-                · <%= h(I18n.t(status_key)) %>
-                <% unless row[:tested_at].to_s.empty? %>
-                  <span class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.tested_at", when: row[:tested_at])) %></span>
-                <% end %>
-                <% unless row[:test_message].to_s.empty? %>
-                  <span class="settings-tab-note"><%= h(row[:test_message]) %></span>
-                <% end %>
-              </td>
-              <td><%= h(I18n.t("web.settings.mcp.tools", count: row[:catalog].length)) %></td>
-              <td>
-                <a class="btn" href="<%= h("#{link_base}edit=#{row[:name]}") %>"><%= h(I18n.t("web.settings.mcp.edit")) %></a>
-                <form method="post" action="/settings/mcp<%= h(token_query) %>">
-                  <input type="hidden" name="name" value="<%= h(row[:name]) %>">
-                  <input type="hidden" name="action" value="toggle">
-                  <button class="btn" type="submit"><%= h(I18n.t(row[:enabled] ? "web.settings.mcp.disable" : "web.settings.mcp.enable")) %></button>
-                </form>
-                <form method="post" action="/settings/mcp<%= h(token_query) %>">
-                  <input type="hidden" name="name" value="<%= h(row[:name]) %>">
-                  <input type="hidden" name="action" value="delete">
-                  <button class="btn" type="submit"><%= h(I18n.t("web.settings.mcp.delete")) %></button>
-                </form>
-              </td>
-            </tr>
+      <% rows.each do |row| %>
+        <% status_key = case row[:test_status]
+                        when "ok" then "web.settings.mcp.ok"
+                        when "failed" then "web.settings.mcp.failed"
+                        else "web.settings.mcp.never"
+                        end %>
+        <div class="mcp-row">
+          <p class="mcp-row-name">
+            <%= h(row[:name]) %>
+            <span><%= h(row[:transport]) %></span>
+          </p>
+          <p class="mcp-row-state">
+            <%= h(I18n.t(row[:enabled] ? "web.settings.mcp.enabled_state" : "web.settings.mcp.disabled_state")) %>
+            · <%= h(I18n.t(status_key)) %>
+            · <%= h(I18n.t("web.settings.mcp.tools", count: row[:catalog].length)) %>
+            <% unless row[:tested_at].to_s.empty? %>
+              · <%= h(I18n.t("web.settings.mcp.tested_at", when: row[:tested_at])) %>
+            <% end %>
+          </p>
+          <% unless row[:test_message].to_s.empty? %>
+            <p class="settings-note"><%= h(row[:test_message]) %></p>
           <% end %>
-        </tbody>
-      </table>
+          <div class="mcp-actions">
+            <a class="btn" href="<%= h("#{link_base}edit=#{row[:name]}") %>"><%= h(I18n.t("web.settings.mcp.edit")) %></a>
+            <form method="post" action="/settings/mcp<%= h(token_query) %>">
+              <input type="hidden" name="name" value="<%= h(row[:name]) %>">
+              <input type="hidden" name="action" value="toggle">
+              <button class="btn" type="submit"><%= h(I18n.t(row[:enabled] ? "web.settings.mcp.disable" : "web.settings.mcp.enable")) %></button>
+            </form>
+            <form method="post" action="/settings/mcp<%= h(token_query) %>">
+              <input type="hidden" name="name" value="<%= h(row[:name]) %>">
+              <input type="hidden" name="action" value="delete">
+              <button class="btn" type="submit"><%= h(I18n.t("web.settings.mcp.delete")) %></button>
+            </form>
+          </div>
+        </div>
+      <% end %>
     <% end %>
+  </section>
+
+  <section class="settings-panel is-active">
+    <h2><%= h(I18n.t("web.settings.mcp.import_heading")) %></h2>
+    <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.import_hint")) %></p>
+    <form method="post" action="/settings/mcp<%= h(token_query) %>">
+      <input type="hidden" name="action" value="import">
+      <div class="settings-field">
+        <span class="settings-field-label"><%= h(I18n.t("web.settings.mcp.import_heading")) %></span>
+        <div class="settings-control">
+          <textarea id="mcp-import" name="import" rows="4"
+                    aria-label="<%= h(I18n.t("web.settings.mcp.import_heading")) %>"
+                    placeholder="<%= h(I18n.t("web.settings.mcp.import_placeholder")) %>"></textarea>
+        </div>
+      </div>
+      <button class="btn primary" type="submit"><%= h(I18n.t("web.settings.mcp.import_button")) %></button>
+    </form>
   </section>
 
   <section class="settings-panel is-active">
     <h2><%= h(I18n.t("web.settings.mcp.save")) %></h2>
     <form method="post" action="/settings/mcp<%= h(token_query) %>">
       <input type="hidden" name="action" value="save">
-      <% if editing %>
+      <% if editing && editing[:from_row] %>
         <input type="hidden" name="editing" value="1">
+      <% end %>
+
+      <%# The answer to "is this right?", said above the form it is about. Nothing
+          was stored to get it. -%>
+      <% if result %>
+        <p class="settings-flash <%= result[:status] == "ok" ? "settings-saved" : "settings-error" %>" role="status">
+          <%= h(I18n.t(result[:status] == "ok" ? "web.settings.mcp.test_ok" : "web.settings.mcp.test_failed")) %>
+          <% unless result[:message].to_s.empty? %> — <%= h(result[:message]) %><% end %>
+        </p>
       <% end %>
 
       <div class="settings-field">
         <label for="mcp-name"><%= h(I18n.t("web.settings.mcp.name")) %></label>
         <div class="settings-control">
-          <input id="mcp-name" name="name" type="text" value="<%= h(edit[:name]) %>"<%= " readonly" if editing %>>
+          <input id="mcp-name" name="name" type="text" value="<%= h(edit[:name]) %>"<%= " readonly" if editing && editing[:from_row] %>>
+          <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.name_hint")) %></p>
         </div>
       </div>
 
@@ -136,7 +152,7 @@
       <div class="settings-field">
         <label for="mcp-args"><%= h(I18n.t("web.settings.mcp.args")) %></label>
         <div class="settings-control">
-          <textarea id="mcp-args" name="args" rows="3"><%= h(Array(edit[:args]).join("\n")) %></textarea>
+          <textarea id="mcp-args" name="args" rows="3"><%= h(edit[:args_text] || Array(edit[:args]).join("\n")) %></textarea>
           <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.args_hint")) %></p>
         </div>
       </div>
@@ -144,7 +160,7 @@
       <div class="settings-field">
         <label for="mcp-env"><%= h(I18n.t("web.settings.mcp.env")) %></label>
         <div class="settings-control">
-          <textarea id="mcp-env" name="env" rows="3"><%= h((edit[:env] || {}).map { |key, value| "#{key}=#{value}" }.join("\n")) %></textarea>
+          <textarea id="mcp-env" name="env" rows="3"><%= h(edit[:env_text] || (edit[:env] || {}).map { |key, value| "#{key}=#{value}" }.join("\n")) %></textarea>
           <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.env_hint")) %></p>
         </div>
       </div>
@@ -161,11 +177,14 @@
       <div class="settings-field">
         <label for="mcp-headers"><%= h(I18n.t("web.settings.mcp.headers")) %></label>
         <div class="settings-control">
-          <textarea id="mcp-headers" name="headers" rows="3"><%= h((edit[:headers] || {}).map { |key, value| "#{key}: #{value}" }.join("\n")) %></textarea>
+          <textarea id="mcp-headers" name="headers" rows="3"><%= h(edit[:headers_text] || (edit[:headers] || {}).map { |key, value| "#{key}: #{value}" }.join("\n")) %></textarea>
           <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.headers_hint")) %></p>
         </div>
       </div>
       </div>
+
+      <details class="settings-advanced">
+        <summary><%= h(I18n.t("web.settings.mcp.advanced")) %></summary>
 
       <div class="settings-field">
         <label for="mcp-timeout"><%= h(I18n.t("web.settings.mcp.timeout")) %></label>
@@ -177,7 +196,7 @@
       <div class="settings-field">
         <label for="mcp-personas"><%= h(I18n.t("web.settings.mcp.personas")) %></label>
         <div class="settings-control">
-          <input id="mcp-personas" name="personas" type="text" value="<%= h(Array(edit[:personas]).join(", ")) %>">
+          <input id="mcp-personas" name="personas" type="text" value="<%= h(edit[:personas_text] || Array(edit[:personas]).join(", ")) %>">
           <p class="settings-tab-note"><%= h(I18n.t("web.settings.mcp.personas_hint")) %></p>
         </div>
       </div>
@@ -195,9 +214,11 @@
           <input id="mcp-enabled" name="enabled" type="checkbox" value="1"<%= " checked" if edit[:enabled] %>>
         </div>
       </div>
+      </details>
 
+      <button class="btn" type="submit" name="test" value="1"><%= h(I18n.t("web.settings.mcp.test_button")) %></button>
       <button class="btn primary" type="submit"><%= h(I18n.t("web.settings.mcp.save")) %></button>
-      <% if editing %>
+      <% if editing && editing[:from_row] %>
         <a class="btn" href="/settings/mcp<%= h(token_query) %>"><%= h(I18n.t("web.settings.mcp.cancel")) %></a>
       <% end %>
     </form>

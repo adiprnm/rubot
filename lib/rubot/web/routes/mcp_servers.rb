@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "cgi"
+require "json"
+require "uri"
 
 module Rubot
   module Web
@@ -19,7 +21,7 @@ module Rubot
         # comes back carrying it keeps whatever is stored.
         MASK = "••••"
 
-        def render_mcp_servers(res, req)
+        def render_mcp_servers(res, req, draft: nil, result: nil)
           store = Rubot::Archive.current
           rows = mcp_rows(store)
           res["Content-Type"] = "text/html; charset=utf-8"
@@ -27,7 +29,8 @@ module Rubot
           res.body = View.render(
             "mcp_servers",
             rows: rows,
-            editing: mcp_editing_row(store, rows, req),
+            editing: draft || mcp_editing_row(store, rows, req),
+            result: result,
             saved: req.query["saved"].to_s == "1",
             error: req.query["error"].to_s,
             archived: !store.nil?,
@@ -41,9 +44,12 @@ module Rubot
           store = Rubot::Archive.current
           return redirect_to(res, mcp_servers_url) unless store
 
+          return mcp_test_only(store, req, res) if mcp_flag(req, "test")
+
           case mcp_field(req, "action")
           when "delete" then mcp_delete(store, req, res)
           when "toggle" then mcp_toggle(store, req, res)
+          when "import" then import_mcp_servers(res, req)
           else mcp_save(store, req, res)
           end
         end
@@ -92,7 +98,8 @@ module Rubot
             catalog_at: row["catalog_at"].to_s,
             test_status: row["test_status"].to_s,
             test_message: row["test_message"].to_s,
-            tested_at: row["tested_at"].to_s
+            tested_at: row["tested_at"].to_s,
+            from_row: true
           }
         end
 
@@ -107,11 +114,49 @@ module Rubot
           form(req, key).to_s.strip
         end
 
+        # --- asking what would happen -------------------------------------
+
+        # "Is this right?" without committing to it: the same test a save runs,
+        # against the definition as typed. Nothing is stored and the form comes
+        # back exactly as it was submitted, so a test never costs the reader the
+        # work they were in the middle of.
+        def mcp_test_only(store, req, res)
+          name = mcp_field(req, "name").downcase
+          name = mcp_name_from(req) if name.empty?
+          existing = name.empty? ? nil : store.mcp_server_row(name)
+          definition = mcp_definition_from(req, name.empty? ? "untitled" : name, existing)
+
+          status, message, = mcp_test(store, definition)
+          render_mcp_servers(res, req, draft: mcp_draft_from_req(req),
+                                        result: { status: status, message: message })
+        end
+
+        # The form as it was submitted. Text fields come back verbatim, so a
+        # value that arrived as the mask goes back as the mask and the next save
+        # keeps whatever is stored.
+        def mcp_draft_from_req(req)
+          {
+            name: mcp_field(req, "name"),
+            transport: mcp_field(req, "transport"),
+            command: mcp_field(req, "command"),
+            args_text: form(req, "args").to_s,
+            env_text: form(req, "env").to_s,
+            url: mcp_field(req, "url"),
+            headers_text: form(req, "headers").to_s,
+            timeout: mcp_field(req, "timeout").to_i,
+            personas_text: form(req, "personas").to_s,
+            trust: mcp_flag(req, "trust"),
+            enabled: mcp_flag(req, "enabled"),
+            from_row: false
+          }
+        end
+
         # --- writing ------------------------------------------------------
 
         def mcp_save(store, req, res)
           name = mcp_field(req, "name").downcase
-          return redirect_to(res, mcp_servers_url(error: "a server needs a name")) if name.empty?
+          name = mcp_name_from(req) if name.empty?
+          return redirect_to(res, mcp_servers_url(error: "a server needs a name or an address")) if name.empty?
 
           existing = store.respond_to?(:mcp_server_row) ? store.mcp_server_row(name) : nil
           # A name that is already taken is refused, not overwritten: the form
@@ -121,27 +166,135 @@ module Rubot
             return redirect_to(res, mcp_servers_url(error: "an MCP server named #{name} already exists"))
           end
 
-          definition = mcp_definition_from(req, name, existing)
-          status, message, catalog = mcp_test(store, definition)
-
-          # Stored whether or not the test passed (ADR 0021): a half-finished
-          # setup must not lose the form that was just filled in.
-          store_definition = Rubot::Mcp::Definition.coerce(
-            definition.to_h.merge(
-              "catalog" => catalog || Array(existing && existing["catalog"]),
-              "tested_at" => Time.now.utc.iso8601,
-              "test_message" => message
-            )
-          )
-          existing ? store.update_mcp_server(store_definition) : store.create_mcp_server(store_definition)
-          store.record_mcp_test(name, status: status, message: message, catalog: catalog)
-
+          mcp_apply(store, mcp_definition_from(req, name, existing), existing)
           redirect_to(res, mcp_servers_url(saved: true))
         rescue Rubot::Store::McpServers::DuplicateName
           redirect_to(res, mcp_servers_url(error: "an MCP server named #{name} already exists"))
         rescue StandardError => e
           warn "[mcp] save #{name}: #{e.class}: #{e.message}"
           redirect_to(res, mcp_servers_url(error: "#{e.class}: #{e.message}"))
+        end
+
+        # Test, store, record. One path, so a server pasted from another
+        # harness is stored exactly like one typed into the form.
+        #
+        # Stored whether or not the test passed (ADR 0021): a half-finished
+        # setup must not lose the work that was just done.
+        def mcp_apply(store, definition, existing = nil)
+          status, message, catalog = mcp_test(store, definition)
+          stored = Rubot::Mcp::Definition.coerce(
+            definition.to_h.merge(
+              "catalog" => catalog || Array(existing && existing["catalog"]),
+              "tested_at" => Time.now.utc.iso8601,
+              "test_message" => message
+            )
+          )
+          existing ? store.update_mcp_server(stored) : store.create_mcp_server(stored)
+          store.record_mcp_test(definition.name, status: status, message: message, catalog: catalog)
+          status
+        end
+
+        # What a name nobody typed becomes: the address's host, or the
+        # command's own name. The common case then needs one field, not two.
+        def mcp_name_from(req)
+          url = mcp_field(req, "url")
+          return mcp_host_name(url) unless url.empty?
+
+          command = mcp_field(req, "command")
+          return "" if command.empty?
+
+          File.basename(command.split(/\s+/).first.to_s)
+        end
+
+        def mcp_host_name(url)
+          host = URI.parse(url.to_s).host.to_s
+          host = host.delete_prefix("www.")
+          host.empty? ? "" : host.downcase
+        rescue URI::InvalidURIError
+          ""
+        end
+
+        # --- importing what another harness already has --------------------
+
+        # A server copied from somewhere else: a bare URL, or the
+        # `{"mcpServers": {...}}` block those tools keep in their config. Both
+        # become definitions and take the same path a typed form does, so
+        # nothing about an import is a second way to store a server.
+        def import_mcp_servers(res, req)
+          store = Rubot::Archive.current
+          return redirect_to(res, mcp_servers_url) unless store
+
+          text = form(req, "import").to_s.strip
+          entries = mcp_import_entries(text)
+          if entries.empty?
+            return redirect_to(res, mcp_servers_url(error: "nothing recognizable was pasted: a URL or an mcpServers block"))
+          end
+
+          imported = 0
+          skipped = []
+          entries.each do |definition|
+            if definition.name.empty? || store.mcp_server_row(definition.name)
+              skipped << definition.name
+              next
+            end
+
+            mcp_apply(store, definition)
+            imported += 1
+          rescue StandardError => e
+            skipped << "#{definition.name} (#{e.message})"
+          end
+
+          if imported.zero?
+            return redirect_to(res, mcp_servers_url(error: "nothing new to import: #{skipped.join(', ')}"))
+          end
+
+          redirect_to(res, mcp_servers_url(saved: true))
+        end
+
+        def mcp_import_entries(text)
+          return [] if text.empty?
+
+          parsed = begin
+            JSON.parse(text)
+          rescue JSON::ParserError
+            nil
+          end
+
+          case parsed
+          when String then [ mcp_entry_from_import(mcp_host_name(parsed), { "url" => parsed }) ]
+          when Hash
+            servers = parsed["mcpServers"] || parsed["mcp_servers"] || parsed
+            servers = { "mcp" => servers } unless servers.values.all? { |value| value.is_a?(Hash) }
+            servers.map { |name, spec| mcp_entry_from_import(name.to_s, spec) }
+          else
+            text.include?("://") ? [ mcp_entry_from_import(mcp_host_name(text), { "url" => text }) ] : []
+          end
+        end
+
+        def mcp_entry_from_import(name, spec)
+          spec = {} unless spec.is_a?(Hash)
+          url = spec["url"].to_s.strip
+          command = spec["command"].to_s.strip
+          args = Array(spec["args"]).map(&:to_s)
+          if args.empty? && command.include?(" ")
+            # `command: "npx -y server"` is one string in some configs.
+            parts = command.split(/\s+/)
+            command = parts.shift.to_s
+            args = parts
+          end
+          derived = url.empty? ? File.basename(command) : mcp_host_name(url)
+          name = name.to_s.strip
+          name = derived if name.empty? || name == "url" || name == "mcp"
+
+          Rubot::Mcp::Definition.new(
+            name: name.downcase,
+            transport: url.empty? ? "stdio" : "http",
+            command: url.empty? ? command : nil,
+            args: args,
+            env: spec["env"].is_a?(Hash) ? spec["env"] : {},
+            url: url.empty? ? nil : url,
+            headers: spec["headers"].is_a?(Hash) ? spec["headers"] : {}
+          )
         end
 
         def mcp_delete(store, req, res)

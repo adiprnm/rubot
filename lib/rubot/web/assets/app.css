@@ -4838,6 +4838,89 @@ html:not(.js) .settings-tabs { display: none; }
 
 .settings-check input { width: auto; margin: 0; }
 
+/* A multi-line field is the same object as a one-line one, so it is drawn the
+   same way: same border, same mono, same width. Without this the environment
+   and header boxes fall back to the browser's own look in the middle of a
+   page that has its own. */
+.settings-control textarea {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg0);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  resize: vertical;
+}
+
+.settings-control textarea:focus { border-color: var(--green); }
+
+/* One borrowed server, as a row of its own rather than a label/control pair.
+   The settings ledger puts the name in a fixed left gutter and the control in
+   the right column, which is exactly what made this list read as a table: the
+   name, the state and the buttons all landed in columns that had nothing to do
+   with the content. Here the name leads, the state follows it faintly, and the
+   buttons sit on their own line. */
+.mcp-row {
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.mcp-row-name {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.mcp-row-name span {
+  margin-left: 0.5rem;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+.mcp-row-state {
+  margin: 0.25rem 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: -0.02em;
+  color: var(--fg-dim);
+}
+
+.mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.mcp-actions form { display: inline; margin: 0; }
+
+/* What a server rarely needs, folded away. The body is ordinary
+   `.settings-field` rows: this is a summary above them, not a grid of its own,
+   so a nested field cannot break the ledger the rest of the page keeps. */
+.settings-advanced {
+  margin: 0.9rem 0 0.2rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line-soft);
+}
+
+.settings-advanced > summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: -0.02em;
+  color: var(--fg-dim);
+}
+
+.settings-advanced > summary:focus-visible { outline: 1px solid var(--green); }
+
 /* The one line that is not advice: there is nowhere to save. Same voice as the
    gate's error, because it is the same kind of news. */
 .settings-error {

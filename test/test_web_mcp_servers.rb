@@ -160,6 +160,100 @@ module Rubot
         assert_includes body, "group.hidden",
                         "the page must hide the set the chosen transport does not use"
       end
+
+      # --- pasting what another harness already has ----------------------
+
+      # A URL on its own is a server: the name is the host, the transport is
+      # http, and the test is the same one a typed form gets.
+      def test_a_pasted_url_becomes_a_server_named_after_its_host
+        save("action" => "import", "import" => "http://127.0.0.1:1/mcp")
+
+        row = store.mcp_server_row("127.0.0.1")
+        refute_nil row
+        assert_equal "http", row["transport"]
+        assert_equal "http://127.0.0.1:1/mcp", row["url"]
+        assert_equal "failed", row["test_status"]
+      end
+
+      # The block those clients keep in their config, pasted whole: command,
+      # arguments, environment and name all come out of it.
+      def test_a_pasted_mcp_servers_block_becomes_a_working_server
+        save(
+          "action" => "import",
+          "import" => JSON.generate(
+            "mcpServers" => {
+              "fake" => { "command" => RbConfig.ruby, "args" => [ FIXTURE ],
+                          "env" => { "MCP_FIXTURE_SPAWN_LOG" => File.join(Dir.tmpdir, "mcp-import.log") } }
+            }
+          )
+        )
+
+        row = store.mcp_server_row("fake")
+        refute_nil row
+        assert_equal "stdio", row["transport"]
+        assert_equal RbConfig.ruby, row["command"]
+        assert_equal [ FIXTURE ], row["args"]
+        assert_equal "ok", row["test_status"]
+        refute_empty row["catalog"]
+      end
+
+      # `"command": "npx -y server"` is one string in some configs.
+      def test_a_command_written_as_one_string_is_split
+        save("action" => "import", "import" => JSON.generate(
+          "mcpServers" => { "npm_thing" => { "command" => "/bin/false --flag value" } }
+        ))
+
+        row = store.mcp_server_row("npm_thing")
+        refute_nil row
+        assert_equal "/bin/false", row["command"]
+        assert_equal %w[--flag value], row["args"]
+      end
+
+      def test_nothing_recognizable_is_reported_and_stores_nothing
+        save("action" => "import", "import" => "halo dunia")
+
+        assert_empty store.mcp_server_rows
+      end
+
+      # A server with no name typed takes one from its address.
+      def test_a_server_without_a_name_takes_the_host_of_its_url
+        save("action" => "save", "transport" => "http", "url" => "http://127.0.0.1:1/", "timeout" => "1")
+
+        refute_nil store.mcp_server_row("127.0.0.1")
+      end
+
+      # --- testing before saving -----------------------------------------
+
+      # The button answers "is this right?" and nothing else: the same test a
+      # save runs, with nothing written and the form returned as typed.
+      def test_testing_a_definition_reports_the_answer_and_stores_nothing
+        res = save(stdio_fields.merge("test" => "1"))
+        body = res.body.to_s
+
+        assert_empty store.mcp_server_rows, "a test must not store anything"
+        assert_includes body, I18n.t("web.settings.mcp.test_ok")
+        assert_includes body, FIXTURE, "the form must come back with what was typed"
+      end
+
+      def test_a_failing_test_says_why_and_stores_nothing
+        res = save(stdio_fields.merge("test" => "1",
+                                      "command" => "definitely-not-a-command-rubot"))
+        body = res.body.to_s
+
+        assert_empty store.mcp_server_rows
+        assert_includes body, I18n.t("web.settings.mcp.test_failed")
+        assert_includes body, "definitely-not-a-command-rubot"
+      end
+
+      # A test that returned a token would undo the one rule the page keeps.
+      def test_a_masked_value_comes_back_as_the_mask
+        res = save(stdio_fields.merge(
+          "test" => "1",
+          "env" => "API_TOKEN=#{Rubot::Web::Routes::McpServers::MASK}"
+        ))
+
+        assert_includes res.body.to_s, Rubot::Web::Routes::McpServers::MASK
+      end
     end
   end
 end
