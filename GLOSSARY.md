@@ -68,3 +68,27 @@ Either ceiling a loop carries in its own file — its **Loop budget** in tokens,
 or its iteration cap. Reaching one stops the loop and leaves it paused, and only
 an explicit raise operation moves either.
 _Avoid_: Threshold, quota
+
+**MCP server**:
+An outside process or HTTP endpoint that rubot borrows tools from. Rubot is
+only ever the client of one; it does not serve itself over MCP.
+_Avoid_: MCP integration, plugin, connector, MCP provider
+
+**MCP tool**:
+A tool an **MCP server** offers, offered to the model as
+`mcp__<server>__<tool>` and executed over that server's connection instead of
+inside rubot. It answers `writes? == true` whatever the server claims.
+_Avoid_: External tool, remote tool, MCP function
+
+**Trusted server**:
+An **MCP server** that config marks `trust: true`, whose **MCP tools** run
+without asking the reader first. The annotations a server publishes never make
+it trusted.
+_Avoid_: Allowed server, whitelisted server, safe server
+
+**Tool catalog**:
+The tool list an **MCP server** published, stored with its definition so a
+session can offer those **MCP tools** without starting the server. It is
+refreshed when the definition is tested and when a session first reaches the
+server.
+_Avoid_: Tool list, manifest, capabilities (that word belongs to the protocol)

@@ -1,0 +1,3 @@
+# A definition that fails its save-time test is stored, and marked untested
+
+The test at save time reports, it does not gate. A server whose command is not installed yet, or whose token has not been issued yet, is a half-finished setup, and the person setting it up should not lose the form they just filled in because a `npx` failed. The row carries that outcome, so a definition that never answered is visible as untested on the settings page and named as such when a session cannot offer its tools — "untested" and "broken just now" are different things to a reader, and only one of them means someone should go look. Considered and rejected: refusing the save, which turns an ordered setup into a guessing game about which step is allowed first.

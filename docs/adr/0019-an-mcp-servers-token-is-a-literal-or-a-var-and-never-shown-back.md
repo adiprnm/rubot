@@ -1,0 +1,3 @@
+# A server's token is a literal or a `$VAR`, and is never shown back
+
+Both are accepted because the two users are different: a person adding a server from the settings page has the token in front of them and should be able to paste it, while an install that already keeps a token in the environment should not have to copy it into a database. A literal is stored the way the provider's `api_key` already is; a `$VAR` is resolved when the connection is opened, so a rotated token on the host takes effect without editing the row. The settings page never renders either value back — it reports that one is set — because a form that echoes a secret turns every screenshot of that page into a leak.

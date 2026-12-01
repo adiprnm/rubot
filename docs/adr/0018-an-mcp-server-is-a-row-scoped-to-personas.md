@@ -1,0 +1,3 @@
+# An MCP server is a row in `mcp_servers`, scoped to personas by a list column
+
+Servers are rows and not one JSON blob in `settings`, because a row is the only shape that lets a server be switched off, scoped to some personas, and masked field by field without parsing and rewriting a document on every read. The scope is a list of persona slugs on the row, empty meaning every persona: a persona the list does not name is never shown that server's tools, and the row is the whole rule — there is no second place that grants access. The server name is also its namespace in the tool name (`mcp__<server>__<tool>`), so names must be unique across the install, which a table can enforce and a document cannot.
