@@ -132,7 +132,7 @@ class TestStoreMigrations < Minitest::Test
     db = SQLite3::Database.new(File.join(@dir, "sessions.db"))
     versions = db.execute("SELECT version FROM schema_migrations ORDER BY version").flatten
 
-    assert_equal [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 ], versions
+    assert_equal [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 ], versions
     assert_equal %w[id session_id idx role text created_at payload diff user_text assistant_text tool_text],
                  db.execute("PRAGMA table_info(messages)").map { |r| r[1] }
     assert_equal %w[id title created_at updated_at cwd msg_count bytes meta messages_start pinned_at unread_at],
@@ -164,6 +164,10 @@ class TestStoreMigrations < Minitest::Test
                  "are part of the schema the store expects"
     assert_match(/fts5/, db.get_first_value("SELECT sql FROM sqlite_master WHERE name = 'fts'"),
                  "the searchable index is part of the schema the store expects")
+    assert_equal %w[name transport command args env url headers trust personas enabled timeout
+                    catalog catalog_at test_status tested_at test_message created_at updated_at],
+                 db.execute("PRAGMA table_info(mcp_servers)").map { |r| r[1] },
+                 "the MCP server definitions are part of the schema the store expects"
   ensure
     store&.close
     db&.close unless db&.closed?

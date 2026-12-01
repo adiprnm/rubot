@@ -164,6 +164,10 @@ module Rubot
         cron = nil
         @mutex.synchronize { workspace = persona_workspace_for(sid) }
         cron = cron_for(workspace || @workspace) if @cron
+        # Read here, not inside the actor: the database belongs to the main
+        # Ractor, and a definition crosses over as plain data.
+        persona = persona_for(sid)
+        mcp_servers = mcp_definitions_for(persona && persona["slug"])
 
         ractor = @mutex.synchronize do
           @actors[sid] ||= SessionActor.new(
@@ -171,8 +175,9 @@ module Rubot
             config_path: @config_path,
             session_id: sid,
             cron_actor: cron,
-            persona: persona_for(sid),
-            store_port: @store_service&.port
+            persona: persona,
+            store_port: @store_service&.port,
+            mcp_servers: mcp_servers
           )
         end
 
@@ -207,7 +212,8 @@ module Rubot
             session_id: sid,
             cron_actor: nil,
             persona: data,
-            store_port: @store_service&.port
+            store_port: @store_service&.port,
+            mcp_servers: mcp_definitions_for(slug)
           )
         end
 
@@ -216,6 +222,28 @@ module Rubot
 
       def session_ids
         @mutex.synchronize { @actors.keys.dup }
+      end
+
+      # The MCP definitions this session is offered, read where the database
+      # lives and handed over as plain data: a hash per definition, never a row
+      # or a handle. A store that cannot answer — the JSON fallback has none —
+      # simply offers nothing.
+      # The definitions every persona may be offered, as plain data: a hash per
+      # definition, never a row or a handle. The persona filter is applied where
+      # the persona is known — inside the session, and again for a delegated run
+      # that answers as a different one — so this reads them all. A store that
+      # cannot answer (the JSON fallback has none) simply offers nothing.
+      def mcp_definitions_for(_persona_slug = nil)
+        return nil unless @store.respond_to?(:mcp_servers)
+
+        definitions = @store.mcp_servers.map(&:to_h)
+        # What the pages will need to read a call: the name a tool was
+        # published under, before it was sanitized into its offered name.
+        Rubot::Mcp::Labels.remember(definitions.map { |data| Rubot::Mcp::Definition.coerce(data) })
+        definitions
+      rescue StandardError => e
+        warn "[mcp] could not read server definitions: #{e.class}: #{e.message}"
+        nil
       end
 
       # Pick up config.yml changes (model presets, defaults, credentials) for

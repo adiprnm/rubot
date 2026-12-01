@@ -9,6 +9,7 @@ require "zlib"
 require "sqlite3"
 require_relative "session"
 require_relative "store/migrator"
+require_relative "store/mcp_servers"
 require_relative "store/push_subscriptions"
 require_relative "store/search"
 require_relative "store/settings"
@@ -40,10 +41,12 @@ module Rubot
   # assumed). A Store is therefore opened in the main Ractor and reached from a
   # SessionActor through a port, never instantiated inside one.
   class Store
-    # The four groups of rows the archive holds beyond messages: delegated runs,
-    # push subscriptions, the web channel's settings, and the search index.
-    # Each is a module in store/, included here so a caller still sees one object.
+    # The groups of rows the archive holds beyond messages: delegated runs, the
+    # MCP server definitions, push subscriptions, the web channel's settings,
+    # and the search index. Each is a module in store/, included here so a
+    # caller still sees one object.
     include SubagentRuns
+    include McpServers
     include PushSubscriptions
     include Settings
     include Search

@@ -118,6 +118,8 @@ module Rubot
           [ "POST", PERSONA_SESSIONS_PATH, ->(c, req, res) { create_session(res, c[0], req) } ],
           [ "GET", "/search", ->(_c, req, res) { render_search(res, req) } ],
           [ "GET", "/settings", ->(_c, req, res) { render_settings(res, req) } ],
+          [ "GET", "/settings/mcp", ->(_c, req, res) { render_mcp_servers(res, req) } ],
+          [ "POST", "/settings/mcp", ->(_c, req, res) { save_mcp_server(res, req) } ],
           [ "POST", "/settings", ->(_c, req, res) { save_settings(res, req) } ],
           [ "GET", REFRESH_PATHS, ->(_c, req, res) { refresh_models(res, req) } ],
           [ "POST", REFRESH_PATHS, ->(_c, req, res) { refresh_models(res, req) } ],

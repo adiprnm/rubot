@@ -16,6 +16,13 @@ module Rubot
     module ToolWiring
       private
 
+      # Whether a tool was borrowed from an MCP server rather than built in.
+      # The offered name is the wrong test: it is `mcp__…` only because a
+      # sanitizer said so, while the class is what actually came from a server.
+      def mcp_tool?(tool)
+        tool.is_a?(Rubot::Mcp::Tool)
+      end
+
       # Set the workspace on the cron tool so jobs persist to disk
       def configure_cron_tool
         cron_tool = @tools.get("cron")
@@ -162,15 +169,19 @@ module Rubot
         enabled_list = @config.enabled_tools
 
         # The names were checked when the agent was built (#validate_tool_config!),
-        # so this only selects.
+        # so this only selects. An MCP tool is never selected by this list: a
+        # config that names its built-ins must not lock every borrowed tool out,
+        # because the row and its persona list are the whole rule for those
+        # (ADR 0018).
         tools = if enabled_list.empty?
           @tools.all
         else
-          @tools.all.select { |t| enabled_list.include?(t.name) }
+          @tools.all.select { |t| enabled_list.include?(t.name) || mcp_tool?(t) }
         end
 
-        # Always include memory tool if memory is enabled, regardless of config
-        if @memory.enabled?
+        # Always include memory tool if memory is enabled, regardless of config.
+        # A caller-supplied tool list is the exception: it is the whole set.
+        if @memory.enabled? && !@tools_explicit
           memory_tool = @tools.get("memory")
           tools << memory_tool if memory_tool && !tools.include?(memory_tool)
         end

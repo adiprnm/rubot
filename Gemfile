@@ -22,6 +22,17 @@ gem "base64", "~> 0.3"
 # opened inside a SessionActor.
 gem "sqlite3", "~> 2.10"
 
+# The official Ruby MCP SDK, so rubot can borrow tools from MCP servers
+# (ADR 0014, 0015). Every protocol call goes through Rubot::Mcp::Client and
+# nothing else requires the gem, so replacing it touches one file. Pinned
+# exactly: the API of a 1.x library may still move under us.
+gem "mcp", "1.12.0"
+
+# The HTTP transport of that SDK is built on Faraday, which the SDK does not
+# pull in itself: a stdio-only install should not pay for it. Rubot supports
+# remote servers (ticket 06), so it does.
+gem "faraday", "~> 2.0"
+
 group :development, :test do
   gem "minitest", "~> 5.0"
   gem "rake"

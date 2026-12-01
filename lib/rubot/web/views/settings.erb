@@ -61,6 +61,10 @@
       <h1><%= h(I18n.t("web.settings.heading")) %></h1>
       <p class="settings-lead"><%= h(I18n.t("web.settings.lead")) %></p>
 
+      <p class="settings-tab-note">
+        <a href="/settings/mcp<%= h(token_query) %>"><%= h(I18n.t("web.settings.mcp.heading")) %></a>
+      </p>
+
       <% unless archived %>
         <p class="settings-error"><%= h(I18n.t("web.settings.no_archive")) %></p>
       <% end %>

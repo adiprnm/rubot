@@ -100,6 +100,12 @@ module Rubot
       request(:mark_subagent_results_reported, run_ids: run_ids)
     end
 
+    # What a server published, written back where the next session reads it.
+    # A session actor has no database handle; this port is how it asks.
+    def record_mcp_test(name, status:, message: nil, catalog: nil)
+      request(:record_mcp_test, name: name, status: status, message: message, catalog: catalog)
+    end
+
     def release_subagent_results(run_ids)
       request(:release_subagent_results, run_ids: run_ids)
     end

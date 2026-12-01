@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "i18n"
+require_relative "mcp/labels"
 require_relative "skill_load"
 require_relative "tool_names"
 require_relative "tools/file_tool"
@@ -41,6 +42,10 @@ module Rubot
     # A question is a sentence, not a path: it gets more room than a pattern
     # before the row starts ellipsing.
     QUESTION_CHARS = 90
+    # The prefix an MCP tool's offered name carries (see Rubot::Mcp::Naming):
+    # what tells this module the call belongs to a borrowed tool rather than a
+    # built-in one.
+    MCP_PREFIX = "mcp__"
 
     DIRECTORY_WORDS = %w[ls ll la dir tree].freeze
     READ_WORDS = %w[cat less more head tail bat].freeze
@@ -174,8 +179,26 @@ module Rubot
         verb_caption("tool.instagram", "tool.name.instagram", INSTAGRAM_OPERATIONS, args,
                      other: "tool.instagram.other")
       when "notify" then I18n.t("tool.notify")
+      when /\Amcp__/ then mcp_caption(name)
       else unknown_caption(name, args)
       end
+    end
+
+    # An MCP tool's offered name carries the server that published it, so the
+    # reader gets the two words they would have said — `github: create_issue` —
+    # instead of a name that had to be prefixed to stay unique. When the server
+    # published a name that sanitization changed, the definition that was read
+    # for this page still knows the original (see Rubot::Mcp::Labels); a name
+    # nothing knows about falls back to what the model was shown, which is
+    # still truer than an empty row.
+    def self.mcp_caption(name)
+      known = Rubot::Mcp::Labels.published(name)
+      return "#{known[0]}: #{known[1]}" if known
+
+      server, _, tool = name.to_s.delete_prefix(MCP_PREFIX).partition("__")
+      return name.to_s if server.empty? || tool.empty?
+
+      "#{server}: #{tool}"
     end
 
     # The call as the agent made it, for the one place a reader may still want

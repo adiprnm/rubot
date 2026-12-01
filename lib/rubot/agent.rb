@@ -25,6 +25,7 @@ require_relative "tools/memory_tool"
 require_relative "memory_extractor"
 require_relative "agent/background"
 require_relative "agent/loops"
+require_relative "agent/mcp_wiring"
 require_relative "agent/message_builder"
 require_relative "agent/model_selection"
 require_relative "agent/prompt_pinning"
@@ -230,6 +231,7 @@ module Rubot
     # Stamping this turn's identity on the shared tool registry, and the tool
     # definitions the model is shown. See agent/tool_wiring.rb.
     include ToolWiring
+    include McpWiring
 
     # The messages one request is made of. See agent/message_builder.rb.
     include MessageBuilder
@@ -270,7 +272,7 @@ module Rubot
     attr_accessor :on_delegate
 
     def initialize(config:, provider: nil, session_id: "default", tools: nil, persona: nil,
-                   archive: nil)
+                   archive: nil, mcp_servers: nil)
       @config = config
       # Handle on the SQLite archive (see StoreClient). nil means the session
       # keeps living in its JSON file — the fallback when the archive cannot be
@@ -306,7 +308,18 @@ module Rubot
         allow_read_outside: config.allow_read_outside_workspace
       )
 
-      @tools = tools || Tools::Registry.new
+      # The tool set is whatever the caller supplied: a registry built from an
+      # explicit list of tools, or nothing for the install's defaults. A plain
+      # array is accepted too, so a session that has one tool to add does not
+      # have to know how a registry is built.
+      @tools = case tools
+      when nil then Tools::Registry.new
+      when Array then Tools::Registry.new(tools: tools)
+      else tools
+      end
+      # A list the caller supplied is the whole tool set: the agent does not add
+      # the memory tool on top of it, because "exactly that list" is the point.
+      @tools_explicit = @tools.respond_to?(:explicit?) && @tools.explicit?
       # Always inject safety guard into tools, even when passed from outside
       inject_safety_guard
       inject_tool_workspace
@@ -341,8 +354,11 @@ module Rubot
                                           extra_workspaces: config.legacy_skills_workspaces)
       config.ensure_workspace
 
-      # Register the memory tool so the bot can manage its own memory
-      @tools.register(Tools::MemoryTool.new(@memory)) if @memory.enabled?
+      # Register the memory tool so the bot can manage its own memory. A caller
+      # that supplied its own tool list keeps exactly that list.
+      if @memory.enabled? && !@tools_explicit
+        @tools.register(Tools::MemoryTool.new(@memory))
+      end
 
       # Adaptive features (always on)
       @memory_extractor = MemoryExtractor.new(provider: @provider, memory: @memory)
@@ -352,8 +368,16 @@ module Rubot
       apply_agents_overrides if @agents_file.enabled?
 
       # The tool list is checked once, here: a misspelling in config fails the
-      # build instead of the first turn that asks for tool definitions.
+      # build instead of the first turn that asks for tool definitions. It is
+      # checked before the MCP tools are added, because no `tools:` entry
+      # governs an MCP tool: the row and its persona list are the whole rule.
       validate_tool_config!
+
+      # An MCP definition reaches this agent as plain data the actor was
+      # spawned with, and its tools join the registry after the config check
+      # so they cannot be named from config.yml. Building them starts no
+      # process: only the stored catalog is read.
+      install_mcp_tools(mcp_servers)
 
       # Set workspace on cron tool so jobs persist to disk
       configure_cron_tool
@@ -444,6 +468,7 @@ module Rubot
                 on_ask: nil,
                 on_assistant_text: nil, on_reasoning: nil, on_steer: nil, on_stopped: nil, on_usage: nil,
                 on_subagent: nil, on_compaction: nil, on_compaction_start: nil, on_compaction_failed: nil, on_retry: nil,
+                on_notice: nil,
                 on_delegate: nil, on_loop: nil, stream: true, &on_chunk)
       # One object for what this turn reports back, so the phases below name the
       # callback they use instead of carrying fifteen keywords each.
@@ -452,6 +477,7 @@ module Rubot
                                     assistant_text: on_assistant_text, reasoning: on_reasoning,
                                     steer: on_steer, stopped: on_stopped, usage: on_usage,
                                     subagent: on_subagent, delegate: on_delegate, on_loop: on_loop,
+                                    notice: on_notice,
                                     compaction: on_compaction, compaction_start: on_compaction_start,
                                     compaction_failed: on_compaction_failed,
                                     retry_callback: on_retry)

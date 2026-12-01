@@ -28,6 +28,7 @@ require_relative "../web/routes/push"
 require_relative "../web/session_browser"
 require_relative "../web/routes/sessions"
 require_relative "../web/routes/settings"
+require_relative "../web/routes/mcp_servers"
 require_relative "../web/search"
 require_relative "../web/subagents"
 require_relative "../web/tool_rows"
@@ -139,6 +140,7 @@ module Rubot
       include Rubot::Web::Routes::Instagram
       include Rubot::Web::Routes::Sessions
       include Rubot::Web::Routes::Settings
+      include Rubot::Web::Routes::McpServers
       include Rubot::Web::Search
       include Rubot::Web::Media
       include Rubot::Web::SessionBrowser
