@@ -17,6 +17,8 @@ module Rubot
         @definitions = Array(definitions)
         @notices = []
         @connections = {}
+        @locks = {}
+        @closed = false
         @mutex = Mutex.new
         @on_catalog = on_catalog
         @tools = build_tools(Array(builtin_names).map(&:to_s), persona)
@@ -26,8 +28,46 @@ module Rubot
       # a timeout, a dropped connection — becomes error text the model can
       # react to, never an exception that ends the turn, and the connection is
       # dropped so the next call tries a fresh one.
+      #
+      # One server at a time: the whole call, failure included, runs under that
+      # server's lock. A stdio connection is one pipe with one line per
+      # response, so a second reader steals whatever line arrives first — the
+      # call that lost its frame parses half of someone else's answer, waits
+      # for its timeout, or is told its stream was closed by the other thread
+      # dropping the connection. Calls to different servers still run in
+      # parallel; only the same connection is serialised.
       def call(tool, arguments)
         definition = tool.definition
+        with_connection_lock(definition) { run_call(tool, definition, arguments) }
+      end
+
+
+      def close
+        # Nothing may be pulled out from under a call: each pipe is closed
+        # while holding that server's lock, so a call already running finishes
+        # first and comes back with its own answer rather than "stream closed
+        # in another thread". The map is emptied and the session marked closed
+        # before any wait, so a call arriving now cannot open a new process
+        # behind the one being closed.
+        pending = @mutex.synchronize do
+          @closed = true
+          pairs = @connections.map { |name, connection| [ connection, (@locks[name] ||= Mutex.new) ] }
+          @connections.clear
+          pairs
+        end
+
+        pending.each do |connection, lock|
+          lock.synchronize do
+            connection.close
+          rescue StandardError
+            nil
+          end
+        end
+      end
+
+      private
+
+      def run_call(tool, definition, arguments)
         connection = connect(definition)
         result = connection.call(tool.published_name, arguments)
         text = result.text.to_s
@@ -44,18 +84,13 @@ module Rubot
         "ERROR: #{definition.name} failed: #{e.message}"
       end
 
-      def close
-        @mutex.synchronize do
-          @connections.each_value do |connection|
-            connection.close
-          rescue StandardError
-            nil
-          end
-          @connections.clear
-        end
+      # The lock is per server, not per session, so two servers are still
+      # called at the same time. Read under @mutex so the map itself is safe;
+      # the lock is then held outside it, because a call outlives that read.
+      def with_connection_lock(definition)
+        lock = @mutex.synchronize { @locks[definition.name] ||= Mutex.new }
+        lock.synchronize { yield }
       end
-
-      private
 
       def build_tools(builtin_names, persona)
         entries = []
@@ -104,10 +139,17 @@ module Rubot
       # offered still work.
       def connect(definition)
         @mutex.synchronize do
+          # A closed session stays closed: opening here would start a process
+          # that nothing is left to shut down.
+          raise Error, "#{definition.name}: this session was closed" if @closed
+
+          # Opening a connection is not news: the notice sink is drawn in the
+          # error colour, so "connected" read as a failure every turn — and a
+          # fresh session per turn said it again. A server that cannot be
+          # reached still announces itself through the failure path below.
           @connections[definition.name] ||= begin
             connection = Client.connect(definition)
             refresh_catalog(definition, connection)
-            note("#{definition.name} connected")
             connection
           end
         end
