@@ -22,7 +22,12 @@ module Rubot
     API_VERSION = "v25.0".freeze
     GRAPH = "https://graph.facebook.com/#{API_VERSION}".freeze
     OAUTH = "https://www.facebook.com/#{API_VERSION}/dialog/oauth".freeze
-    SCOPE = "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,business_management".freeze
+    # instagram_manage_insights is what unlocks reach, profile views, website
+    # clicks, saves and shares. It is granted at token-issuance time, so a token
+    # minted before this scope was listed keeps returning (#10) even after the
+    # permission is switched on in the Meta app dashboard — the account has to
+    # be re-authorised once for the new token to carry it.
+    SCOPE = "instagram_basic,instagram_content_publish,instagram_manage_insights,pages_show_list,pages_read_engagement,business_management".freeze
     CREDENTIAL_KEYS = %w[instagram_app_id instagram_app_secret instagram_redirect_uri].freeze
 
     class Error < StandardError; end
