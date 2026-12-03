@@ -1,0 +1,36 @@
+<%# The file a diff named, as the dialog holds it: a line of facts about the
+    file, then the file itself.
+
+    A markdown note is drawn as prose, because that is what it is for;
+    everything else is drawn as code in the reading column's own mono, scrolled
+    sideways rather than wrapped -- a wrapped line of source reads as two
+    lines.
+
+    The failures each name their own reason rather than the route's status:
+    "not found" is not an answer to "show me this file". -%>
+<div class="file-view" data-kind="<%= h(kind) %>">
+  <% if kind == :missing -%>
+  <p class="file-view-note"><%= h(I18n.t("web.file_view.missing")) %></p>
+  <% elsif kind == :forbidden -%>
+  <p class="file-view-note"><%= h(I18n.t("web.file_view.forbidden")) %></p>
+  <% elsif kind == :unreadable -%>
+  <p class="file-view-note"><%= h(I18n.t("web.file_view.unreadable")) %></p>
+  <% elsif kind == :binary -%>
+  <p class="file-view-note"><%= h(I18n.t("web.file_view.binary")) %></p>
+  <% elsif kind == :empty -%>
+  <p class="file-view-note"><%= h(I18n.t("web.file_view.empty")) %></p>
+  <% elsif kind == :too_large -%>
+  <p class="file-view-note"><%= h(I18n.t("web.file_view.too_large", size: size_label)) %></p>
+  <% else -%>
+  <p class="file-view-meta">
+    <span><%= h(size_label) %></span>
+    <span class="file-view-sep" aria-hidden="true">·</span>
+    <span><%= h(I18n.t("web.file_view.lines", count: line_count)) %></span>
+  </p>
+  <% if kind == :markdown -%>
+  <div class="text file-view-markdown"><%= body %></div>
+  <% else -%>
+  <%= body %>
+  <% end -%>
+  <% end -%>
+</div>

@@ -779,6 +779,24 @@ module Rubot
             "close" => "Close",
             "close_label" => "Close the preview"
           },
+          # The file a diff names, opened in a dialog of its own. The four
+          # failures are what the dialog says instead of a file, so each one
+          # names the reason rather than the route's status.
+          "file_view" => {
+            "label" => "File",
+            "close" => "Close",
+            "close_label" => "Close the file",
+            "loading" => "Reading the file…",
+            "failed" => "The file could not be read.",
+            "open" => "Open %{path}",
+            "lines" => "%{count} lines",
+            "missing" => "This file is no longer in the workspace.",
+            "forbidden" => "This file is outside what rubot's settings let the page read.",
+            "unreadable" => "This file could not be read; it may have moved, or it is not a kind of file that opens.",
+            "binary" => "This is not a text file, so there is nothing to read here.",
+            "empty" => "This file is empty.",
+            "too_large" => "This file is %{size}, too big to open here."
+          },
           "settings" => {
             "mcp" => {
               "title" => "rubot · MCP servers",
@@ -1698,6 +1716,21 @@ module Rubot
             "download" => "Unduh",
             "close" => "Tutup",
             "close_label" => "Tutup pratinjau"
+          },
+          "file_view" => {
+            "label" => "Berkas",
+            "close" => "Tutup",
+            "close_label" => "Tutup berkas",
+            "loading" => "Membaca berkas…",
+            "failed" => "Berkasnya tidak bisa dibaca.",
+            "open" => "Buka %{path}",
+            "lines" => "%{count} baris",
+            "missing" => "Berkas ini sudah tidak ada di workspace.",
+            "forbidden" => "Berkas ini di luar yang boleh dibaca halaman menurut setelan rubot.",
+            "unreadable" => "Berkasnya tidak bisa dibaca; mungkin sudah berpindah, atau bukan jenis berkas yang bisa dibuka.",
+            "binary" => "Ini bukan berkas teks, jadi tidak ada yang bisa dibaca di sini.",
+            "empty" => "Berkas ini kosong.",
+            "too_large" => "Berkas ini %{size}, terlalu besar untuk dibuka di sini."
           },
           "settings" => {
             "mcp" => {

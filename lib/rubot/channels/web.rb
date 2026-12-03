@@ -15,6 +15,7 @@ require_relative "../session"
 require_relative "../tools/send_files"
 require_relative "../web/auth"
 require_relative "../web/diff"
+require_relative "../web/file_view"
 require_relative "../web/highlight"
 require_relative "../web/history_view"
 require_relative "../web/loops"
@@ -143,6 +144,7 @@ module Rubot
       include Rubot::Web::Routes::McpServers
       include Rubot::Web::Search
       include Rubot::Web::Media
+      include Rubot::Web::FileView
       include Rubot::Web::SessionBrowser
       include Rubot::Web::HistoryView
       include Rubot::Web::Loops

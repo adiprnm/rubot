@@ -25,14 +25,46 @@ module Rubot
       module_function
 
       # Returns the fragment, or nil when there is nothing to show.
-      def render(before, after, path: nil)
+      #
+      # `session_id` and `token_query` are what make the path above the hunks a
+      # door instead of a label: pressed, it asks that conversation's workspace
+      # for the file itself (see Rubot::Web::FileView). A diff drawn without
+      # them — a test, or a page that is not a conversation — keeps the label.
+      def render(before, after, path: nil, session_id: nil, token_query: "")
         rows = body(before, after, path: path)
         return nil if rows.nil?
 
         summary, hunk_rows = rows
         head = +%(<div class="diff-head">#{summary}</div>)
-        head << %(<div class="diff-path">#{CGI.escapeHTML(path.to_s)}</div>) unless path.to_s.empty?
+        head << path_markup(path, session_id, token_query) unless path.to_s.empty?
         %(<div class="diff">#{head}<div class="diff-body">#{hunk_rows.join}</div></div>)
+      end
+
+      # The path: a button when the page can open the file, plain text when it
+      # cannot. The name is what the reader recognises; the dialog it opens is
+      # where the file is drawn.
+      def path_markup(path, session_id, token_query)
+        name = CGI.escapeHTML(path.to_s)
+        url = file_url(session_id, path, token_query)
+        return %(<div class="diff-path">#{name}</div>) if url.nil?
+
+        %(<button type="button" class="diff-path diff-path-open") +
+          %( data-file-url="#{CGI.escapeHTML(url)}" data-file-path="#{name}") +
+          %( title="#{CGI.escapeHTML(I18n.t("web.file_view.open", path: path))}">#{name}</button>)
+      end
+
+      # Where pressing the path asks for the file: the conversation's own route,
+      # with the name escaped and the token carried the way every link on the
+      # page carries it. `CGI.escape` writes a space as "+", which a form decoder
+      # reads back as a plus; the path is sent as %20 so it survives either.
+      def file_url(session_id, path, token_query)
+        sid = session_id.to_s
+        return nil if sid.empty? || path.to_s.empty?
+
+        query = "path=#{CGI.escape(path.to_s).gsub('+', '%20')}"
+        token = token_query.to_s.sub(/\A\?/, "")
+        query = "#{query}&#{token}" unless token.empty?
+        "/s/#{CGI.escape(sid)}/file?#{query}"
       end
 
       # [summary_html, [row_html, ...]] or nil.

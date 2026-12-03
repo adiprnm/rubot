@@ -238,7 +238,8 @@ module Rubot
         items = [ row ]
 
         spec = diffs[call["id"].to_s]
-        html = spec ? Rubot::Web::Diff.render(spec["before"], spec["after"], path: spec["path"]) : nil
+        html = spec ? Rubot::Web::Diff.render(spec["before"], spec["after"], path: spec["path"],
+                                              session_id: sid, token_query: token_query) : nil
         items << { kind: :diff, html: html } if html
 
         files = sent_attachments(name, result, sid)

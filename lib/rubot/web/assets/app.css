@@ -2625,6 +2625,29 @@ select:focus-visible { outline: none; }
   line-height: 1.6;
 }
 
+/* The same band, as a button: pressing it opens the file the hunks came from.
+   Nothing about it changes shape — a button that announced itself would be a
+   control in the middle of a record — so it keeps the padding, the border and
+   the colour, and gains only what a button needs to look like text until it is
+   pointed at. */
+.diff-path-open {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.diff-path-open:hover,
+.diff-path-open:focus-visible {
+  outline: none;
+  background: var(--bg2);
+  color: var(--fg);
+}
+
 /* The bands are laid out in a grid of one column, and the column is as wide as
    the longest row — never narrower than the block. In ordinary block flow every
    row would be exactly the visible width and the green and red would stop at
@@ -3584,6 +3607,105 @@ summary.subagent-summary { cursor: pointer; }
 /* The page behind the sheet must not scroll: on a phone a stray swipe
    otherwise moves the conversation under the picture. */
 body.lightbox-open { overflow: hidden; }
+
+/* ---------- a file opened from a diff ----------------------------- */
+
+/* The dialog a path in a diff opens. A real <dialog>, so the top layer, the
+   focus trap and escape to close are the browser's rather than this file's.
+   The card is the reading column widened: a diff is drawn at the width of the
+   conversation, and a file at that width would wrap lines that were written to
+   be read across. */
+.file-viewer {
+  width: min(92vw, 62rem);
+  max-height: min(86vh, 60rem);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg0);
+  color: var(--fg);
+  box-shadow: 0 18px 60px var(--shadow-deep);
+  overflow: hidden;
+}
+
+/* Only while open: a `display` on a closed dialog would keep it in the page,
+   and the browser's own rule is the one that hides it. */
+.file-viewer[open] { display: flex; flex-direction: column; }
+
+.file-viewer::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(1.5px);
+}
+
+/* The name of the file stays put while the file scrolls: it is what the reader
+   checks against the path they pressed, and it must not scroll away from them. */
+.file-viewer-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.file-viewer-bar form { flex: 0 0 auto; margin: 0; }
+
+.file-viewer-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The one scroller, in both directions. A file is wider than a phone and taller
+   than a dialog, and both are the reader's to move. */
+.file-viewer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.6rem 0.75rem 0.9rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg2) transparent;
+}
+
+.file-viewer-body::-webkit-scrollbar { width: 8px; height: 8px; }
+.file-viewer-body::-webkit-scrollbar-thumb {
+  background: var(--bg2);
+  border-radius: 8px;
+}
+
+.file-viewer-note,
+.file-view-meta {
+  margin: 0 0 0.6rem;
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.file-view-meta { display: flex; gap: 0.35rem; }
+.file-view-sep { color: var(--line); }
+
+/* Source scrolls sideways instead of wrapping: a wrapped line of code reads as
+   two lines, and the line the reader is following is lost. */
+.file-view-code {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: -0.03em;
+  line-height: 1.5;
+  color: var(--fg-dim);
+  tab-size: 2;
+}
+
+.file-view-code code {
+  font: inherit;
+  color: inherit;
+  white-space: pre;
+}
 
 .btn {
   padding: 0.3rem 0.65rem;

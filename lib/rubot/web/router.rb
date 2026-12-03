@@ -28,6 +28,11 @@ module Rubot
       SESSION_RECENT_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/recent\z}
       SESSION_TURN_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/turn\z}
       SESSION_MEDIA_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/media/(#{MEDIA_NAME_SOURCE})\z}
+      # The file a diff names, read when the reader presses its path. The path
+      # itself travels in the query string — it is a name inside the workspace,
+      # not a segment this table can describe — so the route captures only the
+      # conversation it is asked in.
+      SESSION_FILE_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/file\z}
       SESSION_DELETE_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/delete\z}
       SESSION_PIN_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/pin\z}
       SESSION_RENAME_PATH = %r{\A/s/([a-z0-9][a-z0-9_~-]{0,90})/rename\z}
@@ -130,6 +135,7 @@ module Rubot
           [ "POST", PERSONA_EDIT_PATH, ->(c, req, res) { edit_persona(req, res, c[0]) } ],
           [ "POST", SESSION_TURN_PATH, ->(c, req, res) { create_turn(req, res, c[0]) } ],
           [ "GET", SESSION_MEDIA_PATH, ->(c, _req, res) { serve_media(res, c[0], c[1]) } ],
+          [ "GET", SESSION_FILE_PATH, ->(c, req, res) { render_file(res, c[0], req) } ],
           [ "GET", "/events", ->(_c, req, res) { stream_events(res, req) } ],
           [ "GET", SESSION_QUOTA_PATH, ->(c, _req, res) { render_quota(res, c[0]) } ],
           [ "GET", SESSION_LOOPS_PATH, ->(c, _req, res) { render_loops(res, c[0]) } ],

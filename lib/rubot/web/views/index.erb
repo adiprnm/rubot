@@ -307,6 +307,23 @@
     two from ever arguing about width. -%>
 <%= View.render("_search_dialog", token_query: token_query) %>
 
+<%# The file a diff names, opened by pressing its path. It is a real <dialog>,
+    so the browser supplies the top layer, the focus trap and escape to close,
+    and a `<form method="dialog">` on the button closes it without a line of
+    script. The body is written by the reader's own request (see Web::FileView),
+    which is why nothing about a file is in the page until one is asked for. -%>
+<dialog id="file-viewer" class="file-viewer" aria-label="<%= h(I18n.t("web.file_view.label")) %>"
+        data-loading="<%= h(I18n.t("web.file_view.loading")) %>"
+        data-failed="<%= h(I18n.t("web.file_view.failed")) %>">
+  <div class="file-viewer-bar">
+    <p class="file-viewer-path" id="file-viewer-path"></p>
+    <form method="dialog">
+      <button class="btn file-viewer-close" aria-label="<%= h(I18n.t("web.file_view.close_label")) %>"><%= h(I18n.t("web.file_view.close")) %></button>
+    </form>
+  </div>
+  <div class="file-viewer-body" id="file-viewer-body"></div>
+</dialog>
+
 <%# The sheet a picture or a video opens into. One of them serves every file on
     the page: the click handler fills in the source from the card that was
     pressed, so a thread with a hundred screenshots still costs one sheet. Both

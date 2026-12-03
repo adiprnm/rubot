@@ -298,7 +298,8 @@ module Rubot
       def add_diff(turn, spec)
         return unless spec.is_a?(Hash)
 
-        html = Rubot::Web::Diff.render(spec["before"], spec["after"], path: spec["path"])
+        html = Rubot::Web::Diff.render(spec["before"], spec["after"], path: spec["path"],
+                                       session_id: turn.session_id, token_query: token_query)
         turn.add_diff(html) if html
       rescue StandardError => e
         warn "[web] diff: #{e.class}: #{e.message}"
